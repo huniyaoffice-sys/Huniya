@@ -1,55 +1,62 @@
 # Huniya Customer Registration Security Review
 
-**Scope:** Static, read-only review of the customer registration implementation and its related auth, profile, membership, and payment code.
+**Status:** Remediation implemented in source; migrations are pending.
 
-**Database status:** No SQL was executed and no live database or records were inspected. Findings about existing account data are conditional.
+## Accepted, unresolved limitations
 
-## Findings
+### 🟠 HIGH — Email-only registration permits account takeover
 
-### 🟠 HIGH — Password setup does not prove email ownership
+**Location:** `app/register/actions.js`, `startCustomerRegistrationAction` and `setCustomerPasswordAction`; `supabase/migrations/20261115203000_add_customer_registration_flow.sql`, `begin_customer_registration`.
 
-**Location:** `app/register/actions.js`, `startCustomerRegistrationAction` and `setCustomerPasswordAction`; migration `supabase/migrations/20261115203000_add_customer_registration_flow.sql`, `begin_customer_registration`.
+The public flow authorizes initial password setup using only the submitted email plus eligibility checks. It does not prove control of that email. Someone who knows the email address of an eligible, active member can obtain a registration claim and set that account's password. The product owner explicitly approved retaining email-only registration without OTP, email verification, or magic links. Therefore this risk is accepted but not technically resolved.
 
-The public registration action issues a password-setup claim based only on the submitted email. Although the database confirms a matching eligible profile and active membership, it does not verify control of that email address. The claim holder can then set the Auth password and mark the email confirmed. Someone who knows an eligible member's email could take over the account.
-
-**Recommendation:** Require proof of email possession before issuing the claim, and only confirm the email after that proof. This conflicts with the explicit no-OTP/no-email-verification requirement and requires a product decision before remediation.
-
-### 🟡 MEDIUM — Legacy USER profiles are enabled without confirming account provenance
-
-**Location:** `supabase/migrations/20261115203000_add_customer_registration_flow.sql`, profile backfill.
-
-The migration enables registration for every existing `USER` profile. A legacy user with no stored Auth password and an active membership may therefore use this flow even if the account was not created by the admin account-creation process. Whether affected profiles exist was not verified.
-
-**Recommendation:** Enable registration only for profiles positively identified as belonging to the intended admin-created cohort.
-
-### 🟡 MEDIUM — Public responses reveal eligible active-member emails
+### 🟡 MEDIUM — Eligibility can be inferred from public registration responses
 
 **Location:** `app/register/actions.js`, `startCustomerRegistrationAction`.
 
-Eligible emails are redirected to `/register/password`, while ineligible emails receive an error response. An unauthenticated requester can distinguish whether an email belongs to an account with an active, unexpired membership.
+Eligible emails can reach the password page; ineligible emails receive an error and remain on the entry page. This allows unauthenticated probing for emails with an eligible active membership. This limitation follows from email-only self-service and is also accepted for this flow.
 
-**Recommendation:** Use a generic public response and avoid distinguishing eligibility before the requester proves email ownership.
+## Resolved in source; requires migration
 
-## Correctness observation
+### Legacy account eligibility
 
-**Location:** `app/register/actions.js`, `setCustomerPasswordAction`; migration `supabase/migrations/20261115203000_add_customer_registration_flow.sql`, `claim_customer_password_setup` and `complete_customer_password_setup`.
+**Location:** `supabase/migrations/20261115211600_harden_customer_registration_claims.sql`, profile backfill and `begin_customer_registration`.
 
-If the Auth password update fails after the database marks a claim as finalizing, the customer cannot immediately retry; the claim expires after 15 minutes. If Auth succeeds but the completion RPC fails, the Auth password may be changed while the profile still appears to need password setup. The Auth Admin API and PostgreSQL RPC cannot participate in one transaction, so this cross-system inconsistency is an unavoidable failure gap in the current design.
+The forward migration sets legacy profiles to `registration_source = 'LEGACY'` by default. Only uncompleted Supabase-invited legacy users (`invited_at` set and no password hash) are retained as registration-eligible. Existing users with a password are marked as already set up and remain able to log in. All eligibility RPCs require `registration_source = 'ADMIN'`, a USER role, registration enabled, and an active, unexpired latest membership. Existing profiles and membership/payment history are not deleted.
 
-## Checks that passed
+### Auth/profile creation consistency
 
-- Registration claims are HMAC-signed and bind both the user ID and claim ID; verification uses constant-time signature comparison.
-- Registration eligibility checks the latest membership for `ACTIVE` status and an expiration later than server time.
-- Claim creation/finalization locks the profile row; the migration adds a unique index on trimmed, lowercased email.
-- Registration RPC execution is granted only to `service_role`, and `SECURITY DEFINER` functions set an explicit empty `search_path`.
-- RLS remains enabled. The migration narrows authenticated profile column-level SELECT grants rather than adding public table access.
-- Temporary passwords are generated server-side with cryptographically secure randomness and are not returned, logged, or emailed.
-- Admin member creation uses Supabase Admin `createUser`, assigns a fixed `USER` role, handles duplicate email errors, and attempts to delete a newly created Auth account if profile insertion fails.
-- Service-role clients are marked `server-only`; reviewed client components do not import them.
-- Existing login role checks remain in place. The reviewed `/home` page did not expose member-only data or actions.
+**Location:** migration `20261115211600_harden_customer_registration_claims.sql`, trigger `provision_admin_member_profile`; `app/admin/memberships/actions.js`, `createMemberAccountAction`.
 
-## Migration and test status
+Admin creation now sets a service-role-controlled `app_metadata` marker. An `auth.users` trigger creates exactly one USER profile in the same PostgreSQL transaction as Auth user insertion. If profile creation fails, Auth creation fails with the transaction instead of leaving a profile-less user. The random temporary password remains server-generated and is not returned, logged, or emailed.
 
-The migration was reviewed statically only. **It has not been applied.** No SQL was executed, no records were modified, and no live database test was performed.
+### Claim retry, identity binding, and replay
 
-The flow requires the server-side environment variable `REGISTRATION_SESSION_SECRET`, configured with at least 32 bytes. Existing Supabase server configuration and `SUPABASE_SERVICE_ROLE_KEY` are also required; secret values were not inspected.
+**Location:** `lib/auth/registration-session.js`; `app/register/actions.js`, `setCustomerPasswordAction`; migration `20261115211600_harden_customer_registration_claims.sql`.
+
+The signed session binds user ID, claim ID, and normalized email; the database claim stores and checks that email. Failed password updates release the finalizing claim for retry. Successful completion disables registration and expires the claim; completion is idempotent for retry if the RPC response is lost. The claim expires after 15 minutes.
+
+## Remaining cross-system consistency gap
+
+**Location:** `app/register/actions.js`, `setCustomerPasswordAction`.
+
+Supabase Auth Admin password updates and PostgreSQL claim completion cannot share a transaction. The completion RPC is retried and is idempotent if its first response was lost. If both completion attempts fail before the database commits, the Auth password may be changed while the profile still shows registration pending. The action releases the claim when possible; if the RPC result is uncertain, the 15-minute expiry permits starting again. No automatic transaction or reconciler spans these two services. This is a bounded operational limitation, not full atomicity.
+
+## Other checks
+
+- Eligibility is checked by server-only `service_role` RPCs at claim issuance, page access, and immediately before the Auth password update.
+- RPCs revoke execution from `PUBLIC`, `anon`, and `authenticated`; `SECURITY DEFINER` functions set `search_path = ''`.
+- The profile email backfill uses `auth.users`; a unique generated normalized email index enforces case-insensitive uniqueness.
+- RLS remains enabled. No public table-write policy is added; authenticated profile column SELECT access remains narrowed.
+- Password and confirmation are validated server-side; Auth updates use only the user ID from the signed registration cookie.
+- Admin member creation rejects duplicate Auth emails and never accepts a role from the client.
+- Service-role clients remain `server-only`.
+- Existing login routes and member/payment records are not changed by the remediation migration.
+
+## Migration, environment, and testing status
+
+Two migrations are needed in order: `20261115203000_add_customer_registration_flow.sql`, then `20261115211600_harden_customer_registration_claims.sql`. **Neither migration has been executed as part of this remediation.** Deploy the migrations before the updated application code; the Auth profile trigger must exist before admins create new accounts.
+
+Required server environment: `REGISTRATION_SESSION_SECRET` with at least 32 bytes, plus existing Supabase URL/publishable key and `SUPABASE_SERVICE_ROLE_KEY`. Secret values were not inspected or changed.
+
+No live database test was performed. SQL was not executed and no database records were modified.

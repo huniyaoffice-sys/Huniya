@@ -1,0 +1,110 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model Profile {
+  id                          String       @id @db.Uuid
+  role                        String
+  fullName                    String?      @map("full_name")
+  email                       String?
+  normalizedEmail             String?      @default(dbgenerated()) @map("normalized_email") @ignore
+  customerRegistrationEnabled Boolean      @default(false) @map("customer_registration_enabled")
+  passwordSetupAt             DateTime?    @map("password_setup_at") @db.Timestamptz(6)
+  registrationClaimId         String?      @map("registration_claim_id") @db.Uuid
+  registrationClaimEmail      String?      @map("registration_claim_email")
+  registrationClaimExpiresAt  DateTime?    @map("registration_claim_expires_at") @db.Timestamptz(6)
+  registrationClaimFinalizing Boolean      @default(false) @map("registration_claim_finalizing")
+  registrationSource          String       @default("LEGACY") @map("registration_source")
+  createdAt                   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                   DateTime     @default(now()) @map("updated_at") @db.Timestamptz(6)
+  memberships                 Membership[]
+  verifiedPayments            Payment[]    @relation("PaymentVerifier")
+
+  @@map("profiles")
+}
+
+model Membership {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId       String?   @map("user_id") @db.Uuid
+  status       String
+  plan         String    @default("MONTHLY")
+  price        Int       @default(50000)
+  startedAt    DateTime  @map("started_at") @db.Timestamptz(6)
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  formerUserId String?   @map("former_user_id") @db.Uuid
+  user         Profile?  @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "memberships_user_id_fkey")
+  payments     Payment[]
+
+  @@index([userId], map: "memberships_user_id_idx")
+  @@index([status], map: "memberships_status_idx")
+  @@index([expiresAt], map: "memberships_expires_at_idx")
+  @@map("memberships")
+}
+
+model Payment {
+  id                String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  membershipId      String     @map("membership_id") @db.Uuid
+  amount            Int
+  paymentMethod     String     @default("LYNK_ID") @map("payment_method")
+  paymentStatus     String     @default("PENDING") @map("payment_status")
+  externalReference String?    @map("external_reference")
+  receiptUrl        String?    @map("receipt_url")
+  paidAt            DateTime?  @map("paid_at") @db.Timestamptz(6)
+  verifiedAt        DateTime?  @map("verified_at") @db.Timestamptz(6)
+  verifiedBy        String?    @map("verified_by") @db.Uuid
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  membership        Membership @relation(fields: [membershipId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "payments_membership_id_fkey")
+  verifier          Profile?   @relation("PaymentVerifier", fields: [verifiedBy], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "payments_verified_by_fkey")
+
+  @@index([membershipId], map: "payments_membership_id_idx")
+  @@index([paymentStatus], map: "payments_payment_status_idx")
+  @@index([createdAt(sort: Desc)], map: "payments_created_at_idx")
+  @@index([verifiedBy], map: "payments_verified_by_idx")
+  @@map("payments")
+}
+
+model Property {
+  id               String                                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code             String                                @unique(map: "properties_code_unique")
+  name             String
+  description      String?
+  propertyType     String?                               @map("property_type")
+  propertyCategory String?                               @map("property_category")
+  province         String?
+  city             String?
+  district         String?
+  subdistrict      String?
+  postalCode       String?                               @map("postal_code")
+  fullAddress      String?                               @map("full_address")
+  location         Unsupported("geography(Point,4326)")?
+  listingStatus    String                                @default("Draft") @map("listing_status")
+  createdAt        DateTime                              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime                              @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@index([listingStatus], map: "properties_listing_status_idx")
+  @@index([city], map: "properties_city_idx")
+  @@index([createdAt(sort: Desc)], map: "properties_created_at_idx")
+  @@map("properties")
+}
+
+model AccountDeletionAudit {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  targetUserId String    @map("target_user_id") @db.Uuid
+  targetRole   String    @map("target_role")
+  requestedBy  String?   @map("requested_by") @db.Uuid
+  requestedAt  DateTime  @default(now()) @map("requested_at") @db.Timestamptz(6)
+  status       String    @default("PENDING")
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz(6)
+  failureCode  String?   @map("failure_code")
+
+  @@index([requestedAt(sort: Desc)], map: "account_deletion_audit_requested_at_idx")
+  @@map("account_deletion_audit")
+}
