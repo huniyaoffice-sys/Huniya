@@ -24,14 +24,6 @@ return (
 
         </div>
 
-        <div className="shrink-0 px-5 pt-10 ">
-            <input
-                aria-label="Search for a place to stay"
-                className="h-13 text-xl w-full rounded-lg border-2 border-white/20 p-5 text-white placeholder:text-white bg-white/20"
-                placeholder="Your workplace or university....."
-            />
-        </div>
-
         <Filter/>
 
 

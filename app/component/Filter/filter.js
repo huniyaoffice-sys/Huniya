@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import gsap from "gsap";
 
 const MIN_DISTANCE_KM = 1;
@@ -54,10 +54,62 @@ function RangeFilter({ id, label, min, max, step = 1, value, onChange, format })
 }
 
 function Filter() {
+  const router = useRouter();
+  const [locationQuery, setLocationQuery] = useState("");
   const [distanceKm, setDistanceKm] = useState(5);
   const [maxCost, setMaxCost] = useState(3_000_000);
   const [isOpen, setIsOpen] = useState(false);
+  const [searchError, setSearchError] = useState("");
+  const [isLocating, setIsLocating] = useState(false);
   const filterRef = useRef(null);
+
+  function navigateToSearch(location) {
+    const parameters = new URLSearchParams({
+      radiusKm: String(distanceKm),
+      maxPrice: String(maxCost),
+      ...location,
+    });
+    router.push(`/search?${parameters.toString()}`);
+  }
+
+  function handleAddressSearch(event) {
+    event.preventDefault();
+    const address = locationQuery.trim();
+    if (address.length < 5) {
+      setSearchError("Masukkan alamat atau nama tempat minimal 5 karakter.");
+      return;
+    }
+
+    setSearchError("");
+    navigateToSearch({ address });
+  }
+
+  function handleNearbySearch() {
+    if (!navigator.geolocation) {
+      setSearchError("Browser ini tidak mendukung pencarian lokasi saat ini.");
+      return;
+    }
+
+    setIsLocating(true);
+    setSearchError("");
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setIsLocating(false);
+        navigateToSearch({
+          latitude: String(coords.latitude),
+          longitude: String(coords.longitude),
+          locationLabel: "Lokasi saya",
+        });
+      },
+      () => {
+        setIsLocating(false);
+        setSearchError(
+          "Lokasi tidak dapat diakses. Izinkan akses lokasi atau cari berdasarkan alamat.",
+        );
+      },
+      { enableHighAccuracy: false, maximumAge: 60_000, timeout: 10_000 },
+    );
+  }
 
   useEffect(() => {
     const filter = filterRef.current;
@@ -94,15 +146,45 @@ function Filter() {
 
   return (
     <section className="mt-8 w-full px-5 font-display ">
-          <Link href="./card">
-              <button
-        className="mx-auto mt-5 block h-12 w-full max-w-sm cursor-pointer rounded-xl bg-white text-lg text-gray-900"
-        type="button"
-        
+      <form
+        className="mx-auto grid w-full max-w-sm gap-3"
+        onSubmit={handleAddressSearch}
       >
-        Search
+        <label className="sr-only" htmlFor="property-search-location">
+          Alamat atau lokasi tujuan
+        </label>
+        <input
+          autoComplete="street-address"
+          className="h-13 w-full rounded-lg border-2 border-white/20 bg-white/20 p-5 text-lg text-white placeholder:text-white"
+          id="property-search-location"
+          maxLength={300}
+          onChange={(event) => setLocationQuery(event.target.value)}
+          placeholder="Alamat, kampus, atau tempat tujuan"
+          value={locationQuery}
+        />
+        <button
+          className="block h-12 w-full cursor-pointer rounded-xl bg-white text-lg text-gray-900"
+          type="submit"
+        >
+          Cari kos
+        </button>
+      </form>
+      <button
+        className="mx-auto mt-3 block rounded-lg border border-white/60 px-4 py-2 text-sm text-white disabled:opacity-60"
+        disabled={isLocating}
+        onClick={handleNearbySearch}
+        type="button"
+      >
+        {isLocating ? "Mencari lokasi..." : "Gunakan lokasi saya"}
       </button>
-      </Link>
+      {searchError && (
+        <p
+          className="mx-auto mt-2 max-w-sm text-center text-sm text-white"
+          role="alert"
+        >
+          {searchError}
+        </p>
+      )}
       <button
         aria-controls="filter-panel"
         aria-expanded={isOpen}

@@ -76,6 +76,8 @@ model Property {
   code             String                                @unique(map: "properties_code_unique")
   name             String
   description      String?
+  startingPrice    Int?                                  @map("starting_price")
+  ownerWhatsapp    String?                               @map("owner_whatsapp")
   propertyType     String?                               @map("property_type")
   propertyCategory String?                               @map("property_category")
   province         String?
@@ -88,11 +90,31 @@ model Property {
   listingStatus    String                                @default("Draft") @map("listing_status")
   createdAt        DateTime                              @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime                              @default(now()) @map("updated_at") @db.Timestamptz(6)
+  images           PropertyImage[]
 
   @@index([listingStatus], map: "properties_listing_status_idx")
   @@index([city], map: "properties_city_idx")
   @@index([createdAt(sort: Desc)], map: "properties_created_at_idx")
   @@map("properties")
+}
+
+model PropertyImage {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  propertyId String   @map("property_id") @db.Uuid
+  url        String
+  storageKey String   @unique(map: "property_images_storage_key_unique") @map("storage_key")
+  position   Int
+  isCover    Boolean  @default(false) @map("is_cover")
+  category   String
+  caption    String   @default("")
+  fileName   String   @map("file_name")
+  mimeType   String   @map("mime_type")
+  size       Int
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "property_images_property_id_fkey")
+
+  @@index([propertyId, position], map: "property_images_property_id_position_idx")
+  @@map("property_images")
 }
 
 model AccountDeletionAudit {

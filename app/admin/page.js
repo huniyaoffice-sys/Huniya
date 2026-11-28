@@ -1,33 +1,26 @@
-"use client";
-
 import Link from "next/link";
-import { useSyncExternalStore } from "react";
+import { Suspense } from "react";
+import { connection } from "next/server";
+import { unstable_rethrow } from "next/navigation";
 import AdminIcon from "./components/admin-icon";
 import AdminShell from "./components/admin-shell";
-import {
-  getMockPropertiesSnapshot,
-  getServerMockPropertiesSnapshot,
-  subscribeToMockProperties,
-} from "./lib/mock-properties";
+import { requireAdmin } from "../../lib/auth/server";
+import { prisma } from "../../lib/prisma";
+import { listProperties } from "../../lib/repositories/properties";
 
-const STAT_CARDS = [
-  { label: "Jumlah Properti", value: (properties) => properties.length, icon: "properties" },
-  {
-    label: "Jumlah Kamar Tersedia",
-    value: (properties) => {
-      const knownRoomCounts = properties
-        .map((property) => property.availableRooms)
-        .filter((count) => typeof count === "number");
-      return knownRoomCounts.length
-        ? knownRoomCounts.reduce((total, count) => total + count, 0)
-        : "—";
-    },
-    icon: "rooms",
-  },
-];
+function getSafeErrorCode(error) {
+  const isSafeCode = (value) =>
+    typeof value === "string" && /^[A-Za-z0-9_-]{1,32}$/.test(value);
+
+  return isSafeCode(error?.code)
+    ? error.code
+    : isSafeCode(error?.name)
+      ? error.name
+      : "UNKNOWN";
+}
 
 function formatCreatedDate(date) {
-  if (!date) return "Tidak disebutkan";
+  if (typeof date !== "string") return "Tidak disebutkan";
   const parsedDate = new Date(date);
   if (Number.isNaN(parsedDate.getTime())) return "Tidak disebutkan";
 
@@ -38,14 +31,49 @@ function formatCreatedDate(date) {
   }).format(parsedDate);
 }
 
-function DashboardPage() {
-  const { properties, error: loadError, isLoading } = useSyncExternalStore(
-    subscribeToMockProperties,
-    getMockPropertiesSnapshot,
-    getServerMockPropertiesSnapshot,
-  );
+function DashboardLoading() {
   return (
-    <AdminShell title="Dasbor">
+    <div aria-label="Memuat dasbor" className="animate-pulse" role="status">
+      <div className="mb-7 h-32 rounded-2xl bg-white" />
+      <div className="mb-8 grid gap-3 sm:grid-cols-3">
+        {Array.from({ length: 3 }, (_, index) => (
+          <div className="h-28 rounded-2xl bg-white" key={index} />
+        ))}
+      </div>
+      <div className="h-72 rounded-2xl bg-white" />
+    </div>
+  );
+}
+
+function DashboardContent({
+  properties = [],
+  totalProperties = 0,
+  publishedProperties = 0,
+  error = "",
+}) {
+  const statCards = [
+    {
+      label: "Jumlah Properti",
+      value: error ? "—" : totalProperties,
+      icon: "properties",
+      description: "Properti yang tersimpan di database.",
+    },
+    {
+      label: "Properti Dipublikasikan",
+      value: error ? "—" : publishedProperties,
+      icon: "properties",
+      description: "Properti dengan status publikasi aktif.",
+    },
+    {
+      label: "Jumlah Kamar Tersedia",
+      value: "—",
+      icon: "rooms",
+      description: "Data kamar belum tersedia di database.",
+    },
+  ];
+
+  return (
+    <>
       <div className="mb-7 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
         <div>
           <p className="font-sans text-[10px] uppercase tracking-[0.2em] text-[#a28a69]">
@@ -68,20 +96,20 @@ function DashboardPage() {
         </Link>
       </div>
 
-      {loadError && (
+      {error && (
         <div
           className="mb-5 rounded-xl border border-[#e7c7c1] bg-[#fbf2f0] px-4 py-3 text-sm text-[#94594e]"
           role="alert"
         >
-          {loadError}
+          Data properti tidak dapat dimuat. Silakan coba lagi.
         </div>
       )}
 
       <section
         aria-label="Ringkasan properti"
-        className="grid gap-3 sm:grid-cols-2 xl:grid-cols-2"
+        className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
       >
-        {STAT_CARDS.map((card, index) => (
+        {statCards.map((card, index) => (
           <article
             className="rounded-2xl border border-[#e9e7e0] bg-white p-4 sm:p-5"
             key={card.label}
@@ -90,14 +118,19 @@ function DashboardPage() {
               <p className="text-xs leading-5 text-[#77756d]">{card.label}</p>
               <span
                 className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
-                  index === 0 ? "bg-[#f3efe8] text-[#9b7e53]" : "bg-[#f7f6f2] text-[#77756d]"
+                  index === 0
+                    ? "bg-[#f3efe8] text-[#9b7e53]"
+                    : "bg-[#f7f6f2] text-[#77756d]"
                 }`}
               >
                 <AdminIcon className="h-[18px] w-[18px]" name={card.icon} />
               </span>
             </div>
-            <p className="mt-5 text-3xl font-medium tracking-tight">
-              {isLoading ? "—" : card.value(properties)}
+            <p className="mt-4 text-3xl font-medium tracking-tight">
+              {card.value}
+            </p>
+            <p className="mt-1 text-[10px] leading-4 text-[#89877f]">
+              {card.description}
             </p>
           </article>
         ))}
@@ -119,9 +152,9 @@ function DashboardPage() {
           </Link>
         </div>
 
-        {isLoading ? (
+        {error ? (
           <div className="px-6 py-12 text-center text-sm text-[#89877f]">
-            Memuat properti…
+            Daftar properti tidak dapat ditampilkan.
           </div>
         ) : properties.length === 0 ? (
           <div className="flex flex-col items-center px-6 py-12 text-center">
@@ -152,7 +185,7 @@ function DashboardPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#eeece6]">
-                {properties.slice(0, 8).map((property) => (
+                {properties.map((property) => (
                   <tr className="text-xs" key={property.id}>
                     <td className="px-6 py-4 font-medium">
                       {property.name || "Tidak disebutkan"}
@@ -182,8 +215,46 @@ function DashboardPage() {
           </div>
         )}
       </section>
-    </AdminShell>
+    </>
   );
 }
 
-export default DashboardPage;
+async function DashboardData() {
+  await connection();
+
+  let propertyResult;
+  let publishedProperties;
+  let errorCode;
+
+  try {
+    await requireAdmin();
+    [propertyResult, publishedProperties] = await Promise.all([
+      listProperties({ page: 1, pageSize: 8 }),
+      prisma.property.count({ where: { listingStatus: "Published" } }),
+    ]);
+  } catch (error) {
+    unstable_rethrow(error);
+    errorCode = getSafeErrorCode(error);
+    console.error("Admin dashboard property data failed.", errorCode);
+  }
+
+  if (errorCode) return <DashboardContent error="unavailable" />;
+
+  return (
+    <DashboardContent
+      properties={propertyResult.items}
+      totalProperties={propertyResult.total}
+      publishedProperties={publishedProperties}
+    />
+  );
+}
+
+export default function DashboardPage() {
+  return (
+    <AdminShell title="Dasbor">
+      <Suspense fallback={<DashboardLoading />}>
+        <DashboardData />
+      </Suspense>
+    </AdminShell>
+  );
+}

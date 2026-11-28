@@ -10,7 +10,6 @@ const NAV_ITEMS = [
   { label: "Akun", href: "/admin/accounts", icon: "owner" },
   { label: "Keanggotaan", href: "/admin/memberships", icon: "owner" },
   { label: "Properti", href: "/admin/properties", icon: "properties" },
-  { label: "Pemilik", href: "/admin/owners", icon: "owner" },
   { label: "Tambah Properti", href: "/admin/properties/new", icon: "plus" },
   { label: "Fasilitas", href: "/admin/facilities", icon: "bed" },
   { label: "Peraturan Hunian", href: "/admin/house-rules", icon: "rules" },
