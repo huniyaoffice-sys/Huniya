@@ -1,11 +1,19 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { requireAdmin } from "../../lib/auth/server";
+import {
+  isVerifiedSuperAdminUser,
+  requireAdmin,
+} from "../../lib/auth/server";
+import { AdminRoleProvider } from "./components/admin-shell";
 
 async function AdminAuthorizationBoundary({ children }) {
   await connection();
-  await requireAdmin();
-  return children;
+  const actor = await requireAdmin();
+  return (
+    <AdminRoleProvider isSuperAdmin={isVerifiedSuperAdminUser(actor)}>
+      {children}
+    </AdminRoleProvider>
+  );
 }
 
 export default function AdminLayout({ children }) {

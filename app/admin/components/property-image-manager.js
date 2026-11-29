@@ -66,6 +66,17 @@ function getImageLabel(image) {
   return image.caption || image.fileName || "foto";
 }
 
+function mergeImagesPreservingLocal(currentImages, loadedImages) {
+  const imagesById = new Map(loadedImages.map((image) => [image.id, image]));
+  for (const image of currentImages) {
+    if (!imagesById.has(image.id)) imagesById.set(image.id, image);
+  }
+  return [...imagesById.values()].sort(
+    (left, right) =>
+      left.position - right.position || left.id.localeCompare(right.id),
+  );
+}
+
 function SortablePhotoCard({
   id,
   label,
@@ -235,7 +246,9 @@ const PropertyImageManager = forwardRef(function PropertyImageManager(
           return;
         }
 
-        replaceImages(result.images || []);
+        replaceImages(
+          mergeImagesPreservingLocal(imagesRef.current, result.images || []),
+        );
         setCategoryDrafts({});
         setCaptionDrafts({});
         setLoadError(null);
@@ -314,14 +327,26 @@ const PropertyImageManager = forwardRef(function PropertyImageManager(
 
               updatePending({ status: "uploading" });
               const supabase = createClient();
-              const { error: uploadError } = await supabase.storage
-                .from(PROPERTY_IMAGE_BUCKET)
-                .uploadToSignedUrl(
-                  signedResult.upload.storageKey,
-                  signedResult.upload.token,
-                  item.file,
-                  { contentType: item.file.type },
-                );
+              const uploadStartedAt = performance.now();
+              let uploadError;
+              try {
+                ({ error: uploadError } = await supabase.storage
+                  .from(PROPERTY_IMAGE_BUCKET)
+                  .uploadToSignedUrl(
+                    signedResult.upload.storageKey,
+                    signedResult.upload.token,
+                    item.file,
+                    { contentType: item.file.type },
+                  ));
+              } finally {
+                if (signedResult.perfTimingEnabled === true) {
+                  const durationMs =
+                    Math.round((performance.now() - uploadStartedAt) * 10) / 10;
+                  console.info(
+                    `[PERF] stage=storage.browser_upload duration_ms=${durationMs}`,
+                  );
+                }
+              }
               if (uploadError) {
                 throw new Error(
                   "Unggahan gagal. Periksa koneksi lalu coba lagi.",
@@ -346,6 +371,9 @@ const PropertyImageManager = forwardRef(function PropertyImageManager(
               );
               if (confirmationError) throw new Error(confirmationError);
 
+              loadSequenceRef.current += 1;
+              setLoadedPropertyId(targetPropertyId);
+              setLoadError(null);
               const nextImages = [
                 ...imagesRef.current.filter(
                   (image) => image.id !== confirmation.image.id,
@@ -378,7 +406,6 @@ const PropertyImageManager = forwardRef(function PropertyImageManager(
           setBusy(false);
         }
 
-        await refreshImages(targetPropertyId);
         const failedCount = pendingFilesRef.current.filter(
           (item) => item.status === "error",
         ).length;
@@ -405,7 +432,7 @@ const PropertyImageManager = forwardRef(function PropertyImageManager(
         processingPromiseRef.current = null;
       }
     },
-    [onUploadsSettled, refreshImages, replaceImages, replacePendingFiles, setBusy],
+    [onUploadsSettled, replaceImages, replacePendingFiles, setBusy],
   );
 
   useImperativeHandle(

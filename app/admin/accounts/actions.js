@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireAdmin } from "../../../lib/auth/server";
+import { requireSuperAdmin } from "../../../lib/auth/server";
 import { createAccountAdminClient } from "../../../lib/supabase/admin";
 
 const UUID_PATTERN =
@@ -11,7 +11,7 @@ const FAILURE_MESSAGE =
   "Akun tidak dapat dihapus atau hasilnya belum dapat dipastikan. Periksa kembali daftar akun sebelum mencoba lagi.";
 
 export async function deleteAccountAction(_previousState, formData) {
-  const actor = await requireAdmin();
+  const actor = await requireSuperAdmin();
   const targetUserId = String(formData.get("targetUserId") || "");
 
   if (!UUID_PATTERN.test(targetUserId)) {
@@ -25,13 +25,47 @@ export async function deleteAccountAction(_previousState, formData) {
     };
   }
 
-  const supabase = await createAccountAdminClient();
+  const supabase = createAccountAdminClient(actor);
   const { data: target, error: targetError } =
     await supabase.auth.admin.getUserById(targetUserId);
 
   if (targetError || !target.user) {
     if (targetError) console.error("Could not resolve account for deletion.", targetError);
     return { status: "error", message: "Akun tidak ditemukan." };
+  }
+
+  const { data: targetProfile, error: profileError } = await supabase
+    .from("profiles")
+    .select("role")
+    .eq("id", targetUserId)
+    .maybeSingle();
+
+  if (profileError) {
+    console.error("Could not verify account role before deletion.", profileError);
+    return { status: "error", message: FAILURE_MESSAGE };
+  }
+  if (!targetProfile) {
+    return { status: "error", message: "Profil akun tidak ditemukan." };
+  }
+
+  if (targetProfile.role === "SUPER_ADMIN") {
+    const { count: superAdminCount, error: countError } = await supabase
+      .from("profiles")
+      .select("id", { count: "exact", head: true })
+      .eq("role", "SUPER_ADMIN");
+
+    if (countError || superAdminCount === null) {
+      if (countError) {
+        console.error("Could not verify SUPER_ADMIN account count.", countError);
+      }
+      return { status: "error", message: FAILURE_MESSAGE };
+    }
+    if (superAdminCount <= 1) {
+      return {
+        status: "error",
+        message: "SUPER_ADMIN terakhir tidak dapat dihapus.",
+      };
+    }
   }
 
   const { data: auditId, error: beginError } = await supabase.rpc(
@@ -48,6 +82,12 @@ export async function deleteAccountAction(_previousState, formData) {
       return {
         status: "error",
         message: "Akun ini tidak dapat dihapus karena merupakan admin terakhir.",
+      };
+    }
+    if (message.includes("last_super_admin_account")) {
+      return {
+        status: "error",
+        message: "SUPER_ADMIN terakhir tidak dapat dihapus.",
       };
     }
     if (message.includes("cannot_delete_self")) {

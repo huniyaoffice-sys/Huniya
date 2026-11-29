@@ -61,6 +61,11 @@ function Filter() {
   const [isOpen, setIsOpen] = useState(false);
   const [searchError, setSearchError] = useState("");
   const [isLocating, setIsLocating] = useState(false);
+  const [geocoding, setGeocoding] = useState({
+    query: "",
+    status: "idle",
+    suggestions: [],
+  });
   const filterRef = useRef(null);
 
   function navigateToSearch(location) {
@@ -72,17 +77,85 @@ function Filter() {
     router.push(`/search?${parameters.toString()}`);
   }
 
+  function selectSuggestion(suggestion) {
+    navigateToSearch({
+      latitude: String(suggestion.latitude),
+      longitude: String(suggestion.longitude),
+      locationLabel: suggestion.formatted,
+    });
+  }
+
   function handleAddressSearch(event) {
     event.preventDefault();
-    const address = locationQuery.trim();
+    const address = locationQuery.trim().replace(/\s+/g, " ");
     if (address.length < 5) {
       setSearchError("Masukkan alamat atau nama tempat minimal 5 karakter.");
       return;
     }
 
-    setSearchError("");
-    navigateToSearch({ address });
+    const hasCurrentSuggestions =
+      geocoding.query === address && geocoding.suggestions.length > 0;
+    if (hasCurrentSuggestions && geocoding.suggestions.length === 1) {
+      selectSuggestion(geocoding.suggestions[0]);
+      return;
+    }
+
+    setSearchError(
+      hasCurrentSuggestions
+        ? "Pilih lokasi yang sesuai dari daftar saran."
+        : "Tunggu saran lokasi muncul, lalu pilih lokasi yang sesuai.",
+    );
   }
+
+  useEffect(() => {
+    const query = locationQuery.trim().replace(/\s+/g, " ");
+    if (query.length < 5) return;
+
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(async () => {
+      setGeocoding({ query, status: "loading", suggestions: [] });
+      setSearchError("");
+
+      try {
+        const response = await fetch("/api/public/geocode", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ q: query }),
+          signal: controller.signal,
+        });
+        const result = await response.json();
+        if (controller.signal.aborted) return;
+
+        if (!response.ok) {
+          setGeocoding({ query, status: "error", suggestions: [] });
+          setSearchError(
+            result?.error ||
+              "Pencarian lokasi tidak dapat dilakukan. Silakan coba lagi.",
+          );
+          return;
+        }
+
+        const suggestions = Array.isArray(result?.suggestions)
+          ? result.suggestions
+          : [];
+        setGeocoding({ query, status: "success", suggestions });
+        if (suggestions.length === 0) {
+          setSearchError("Lokasi tidak ditemukan. Coba alamat yang lebih lengkap.");
+        }
+      } catch (error) {
+        if (controller.signal.aborted || error?.name === "AbortError") return;
+        setGeocoding({ query, status: "error", suggestions: [] });
+        setSearchError(
+          "Pencarian lokasi tidak dapat dilakukan. Silakan coba lagi.",
+        );
+      }
+    }, 400);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+      controller.abort();
+    };
+  }, [locationQuery]);
 
   function handleNearbySearch() {
     if (!navigator.geolocation) {
@@ -158,7 +231,11 @@ function Filter() {
           className="h-13 w-full rounded-lg border-2 border-white/20 bg-white/20 p-5 text-lg text-white placeholder:text-white"
           id="property-search-location"
           maxLength={300}
-          onChange={(event) => setLocationQuery(event.target.value)}
+          onChange={(event) => {
+            setLocationQuery(event.target.value);
+            setGeocoding({ query: "", status: "idle", suggestions: [] });
+            setSearchError("");
+          }}
           placeholder="Alamat, kampus, atau tempat tujuan"
           value={locationQuery}
         />
@@ -169,6 +246,34 @@ function Filter() {
           Cari kos
         </button>
       </form>
+      {geocoding.query === locationQuery.trim().replace(/\s+/g, " ") &&
+        geocoding.status === "loading" && (
+          <p
+            className="mx-auto mt-3 max-w-sm text-center text-sm text-white"
+            role="status"
+          >
+            Mencari lokasi…
+          </p>
+        )}
+      {geocoding.query === locationQuery.trim().replace(/\s+/g, " ") &&
+        geocoding.suggestions.length > 0 && (
+          <ul
+            aria-label="Saran lokasi"
+            className="mx-auto mt-3 grid w-full max-w-sm gap-2"
+          >
+            {geocoding.suggestions.map((suggestion) => (
+              <li key={`${suggestion.latitude},${suggestion.longitude}`}>
+                <button
+                  className="w-full rounded-lg bg-white/95 p-3 text-left text-sm text-gray-900 shadow-sm hover:bg-white"
+                  onClick={() => selectSuggestion(suggestion)}
+                  type="button"
+                >
+                  {suggestion.formatted}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       <button
         className="mx-auto mt-3 block rounded-lg border border-white/60 px-4 py-2 text-sm text-white disabled:opacity-60"
         disabled={isLocating}

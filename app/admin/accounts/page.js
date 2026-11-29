@@ -2,7 +2,7 @@ import "server-only";
 
 import { connection } from "next/server";
 import AdminShell from "../components/admin-shell";
-import { requireAdmin } from "../../../lib/auth/server";
+import { requireSuperAdmin } from "../../../lib/auth/server";
 import { createAccountAdminClient } from "../../../lib/supabase/admin";
 import DeleteAccountButton from "./delete-account-button";
 
@@ -19,10 +19,10 @@ export default async function AccountManagementPage({ searchParams }) {
   await connection();
   const [{ page: requestedPage } = {}, actor] = await Promise.all([
     searchParams,
-    requireAdmin(),
+    requireSuperAdmin(),
   ]);
   const page = parsePage(requestedPage);
-  const supabase = await createAccountAdminClient();
+  const supabase = createAccountAdminClient(actor);
   const start = (page - 1) * PAGE_SIZE;
   const { data: profiles, count, error } = await supabase
     .from("profiles")
@@ -65,9 +65,9 @@ export default async function AccountManagementPage({ searchParams }) {
         </p>
         <h2 className="mt-2 font-display text-3xl tracking-tight">Akun pengguna</h2>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-[#77756d]">
-          ADMIN dan SUPER_ADMIN memiliki kewenangan yang sama untuk menghapus
-          akun. Akun yang sedang digunakan dan admin terakhir tidak dapat
-          dihapus. Riwayat transaksi tetap dipertahankan.
+          Hanya SUPER_ADMIN yang dapat mengelola akun. Akun yang sedang
+          digunakan dan SUPER_ADMIN terakhir tidak dapat dihapus. Riwayat
+          transaksi tetap dipertahankan.
         </p>
       </div>
 

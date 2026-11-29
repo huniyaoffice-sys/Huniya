@@ -1,4 +1,8 @@
 import { getAdminAccess } from "../../../../lib/auth/server";
+import {
+  logPerformanceFlag,
+  measurePerformance,
+} from "../../../../lib/performance/timing";
 
 const MIN_QUERY_LENGTH = 5;
 const MAX_QUERY_LENGTH = 300;
@@ -186,8 +190,14 @@ export async function GET(request) {
     );
   }
 
-  const initialResult = await requestGeocoding(query, apiKey);
-  if (initialResult.error) return getRequestErrorResponse(initialResult);
+  const initialResult = await measurePerformance(
+    "geoapify.initial_request",
+    () => requestGeocoding(query, apiKey),
+  );
+  if (initialResult.error) {
+    logPerformanceFlag("geoapify.fallback_used", false);
+    return getRequestErrorResponse(initialResult);
+  }
 
   let suggestions = normalizeResults(initialResult.results);
   let usedFallback = false;
@@ -196,11 +206,18 @@ export async function GET(request) {
     const fallbackQuery = simplifyAddressQuery(query);
     if (fallbackQuery) {
       usedFallback = true;
-      const fallbackResult = await requestGeocoding(fallbackQuery, apiKey);
-      if (fallbackResult.error) return getRequestErrorResponse(fallbackResult);
+      const fallbackResult = await measurePerformance(
+        "geoapify.fallback_request",
+        () => requestGeocoding(fallbackQuery, apiKey),
+      );
+      if (fallbackResult.error) {
+        logPerformanceFlag("geoapify.fallback_used", true);
+        return getRequestErrorResponse(fallbackResult);
+      }
       suggestions = normalizeResults(fallbackResult.results);
     }
   }
 
+  logPerformanceFlag("geoapify.fallback_used", usedFallback);
   return jsonResponse({ suggestions, usedFallback });
 }

@@ -1,9 +1,12 @@
 "use client";
 
+import { createContext, useContext } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import AdminIcon from "./admin-icon";
 import AdminLogoutButton from "./admin-logout-button";
+
+const AdminRoleContext = createContext(false);
 
 const NAV_ITEMS = [
   { label: "Dasbor", href: "/admin", icon: "dashboard" },
@@ -51,8 +54,20 @@ function NavItem({ item, active }) {
   );
 }
 
+export function AdminRoleProvider({ isSuperAdmin, children }) {
+  return (
+    <AdminRoleContext.Provider value={isSuperAdmin}>
+      {children}
+    </AdminRoleContext.Provider>
+  );
+}
+
 function AdminShell({ title, eyebrow = "HUNIYA ADMIN", children }) {
   const pathname = usePathname();
+  const isSuperAdmin = useContext(AdminRoleContext);
+  const navItems = NAV_ITEMS.filter(
+    (item) => item.href !== "/admin/accounts" || isSuperAdmin,
+  );
 
   return (
     <div className="min-h-screen bg-[#f7f6f2] font-sans text-[#292923]">
@@ -70,7 +85,7 @@ function AdminShell({ title, eyebrow = "HUNIYA ADMIN", children }) {
           Ruang Kerja
         </p>
         <nav aria-label="Navigasi admin" className="space-y-1">
-          {NAV_ITEMS.map((item) => (
+          {navItems.map((item) => (
             <NavItem
               active={isActiveItem(item.href, pathname)}
               item={item}
@@ -118,7 +133,7 @@ function AdminShell({ title, eyebrow = "HUNIYA ADMIN", children }) {
 
         <div className="border-b border-[#e9e7e0] bg-white px-4 py-2 lg:hidden">
           <nav aria-label="Navigasi admin" className="flex gap-2 overflow-x-auto">
-            {NAV_ITEMS.map((item) => (
+            {navItems.map((item) => (
               <NavItem
                 active={isActiveItem(item.href, pathname)}
                 item={item}

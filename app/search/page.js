@@ -3,7 +3,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { connection } from "next/server";
 import { unstable_rethrow } from "next/navigation";
-import { geocodePropertySearchAddress } from "../../lib/geocoding/public-property-search";
 import { listPublishedPropertiesNearby } from "../../lib/repositories/public-property-search";
 
 const DEFAULT_RADIUS_KM = 5;
@@ -51,17 +50,6 @@ function formatPrice(value) {
   }).format(value);
 }
 
-function buildSelectedLocationUrl(suggestion, radiusKm, maxPrice) {
-  const parameters = new URLSearchParams({
-    latitude: String(suggestion.latitude),
-    longitude: String(suggestion.longitude),
-    locationLabel: suggestion.formatted,
-    radiusKm: String(radiusKm),
-    maxPrice: String(maxPrice),
-  });
-  return `/search?${parameters.toString()}`;
-}
-
 function SearchLoading() {
   return (
     <div
@@ -100,7 +88,6 @@ async function SearchResults({ searchParams }) {
     .slice(0, 200);
 
   let location;
-  let suggestions = [];
   let properties = [];
   let message = "";
   let errorCode;
@@ -131,19 +118,8 @@ async function SearchResults({ searchParams }) {
         maxPrice,
       });
     } else if (address.length >= 5) {
-      const result = await geocodePropertySearchAddress(address);
-      if (result.status === "invalid") {
-        message = "Masukkan alamat minimal 5 karakter.";
-      } else if (result.status === "unavailable") {
-        message =
-          "Pencarian alamat sedang mengalami kendala. Silakan coba lagi.";
-      } else {
-        suggestions = result.suggestions;
-        if (suggestions.length === 0) {
-          message =
-            "Lokasi tidak ditemukan. Coba masukkan alamat atau nama tempat yang lebih lengkap.";
-        }
-      }
+      message =
+        "Pilih salah satu saran lokasi dari kolom pencarian sebelum melihat kos di sekitar lokasi.";
     } else if (latitudeValue || longitudeValue) {
       message = "Koordinat lokasi tidak valid. Silakan cari berdasarkan alamat.";
     } else {
@@ -168,31 +144,6 @@ async function SearchResults({ searchParams }) {
         >
           {message}
         </p>
-      )}
-
-      {suggestions.length > 0 && (
-        <div>
-          <h2 className="text-xl font-semibold">Pilih lokasi yang dimaksud</h2>
-          <p className="mt-1 text-sm text-stone-600">
-            Kami menemukan beberapa lokasi yang cocok dengan pencarianmu.
-          </p>
-          <ul className="mt-4 space-y-3">
-            {suggestions.map((suggestion) => (
-              <li key={`${suggestion.latitude},${suggestion.longitude}`}>
-                <Link
-                  className="block rounded-xl border border-stone-200 bg-white p-4 text-sm transition hover:border-stone-500"
-                  href={buildSelectedLocationUrl(
-                    suggestion,
-                    radiusKm,
-                    maxPrice,
-                  )}
-                >
-                  {suggestion.formatted}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
       )}
 
       {location && (

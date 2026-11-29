@@ -300,7 +300,7 @@ export async function deletePropertyAction(propertyId) {
   try {
     const property = await getPropertyById(propertyId);
     if (!property) {
-      await deletePropertyImageObjects(propertyId);
+      await deletePropertyImageObjects(admin, propertyId);
       invalidatePropertyPages();
       return {
         status: "success",
@@ -308,17 +308,17 @@ export async function deletePropertyAction(propertyId) {
       };
     }
 
-    await deletePropertyImageObjects(propertyId);
+    await deletePropertyImageObjects(admin, propertyId);
     const deleted = await deleteProperty(propertyId);
     if (!deleted) {
-      await deletePropertyImageObjects(propertyId);
+      await deletePropertyImageObjects(admin, propertyId);
       invalidatePropertyPages();
       return {
         status: "success",
         message: "Properti sudah dihapus; pembersihan fotonya selesai.",
       };
     }
-    await deletePropertyImageObjects(propertyId);
+    await deletePropertyImageObjects(admin, propertyId);
 
     invalidatePropertyPages();
     return { status: "success", message: "Properti berhasil dihapus." };

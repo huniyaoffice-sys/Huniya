@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { requireAdmin } from "../../../../lib/auth/server";
 import {
@@ -65,12 +64,6 @@ function isValidStorageKey(propertyId, storageKey) {
   );
 }
 
-function invalidatePropertyImagePages(propertyId) {
-  revalidatePath("/admin/properties");
-  revalidatePath("/admin");
-  revalidatePath(`/admin/properties/${propertyId}/photos`);
-}
-
 function validateImageDetails(input) {
   if (!isRecord(input)) return { error: "Data foto tidak valid." };
   if (!PROPERTY_IMAGE_CATEGORIES.has(input.category)) {
@@ -124,11 +117,10 @@ export async function listPropertyImagesAction(propertyId) {
   }
 
   try {
-    const state = await getPropertyImageUploadState(propertyId);
-    if (!state) {
+    const images = await listPropertyImages(propertyId);
+    if (images === null) {
       return { status: "error", message: "Properti tidak ditemukan." };
     }
-    const images = await listPropertyImages(propertyId);
     return { status: "success", images };
   } catch (error) {
     unstable_rethrow(error);
@@ -141,7 +133,7 @@ export async function listPropertyImagesAction(propertyId) {
 }
 
 export async function createPropertyImageUploadAction(propertyId, input) {
-  await requireAdmin();
+  const adminUser = await requireAdmin();
   if (!isValidUuid(propertyId)) {
     return { status: "error", message: "ID properti tidak valid." };
   }
@@ -173,10 +165,17 @@ export async function createPropertyImageUploadAction(propertyId, input) {
     }
 
     const upload = await createPropertyImageSignedUpload(
+      adminUser,
       propertyId,
       input.mimeType,
     );
-    return { status: "success", upload };
+    return {
+      status: "success",
+      upload,
+      ...(process.env.PERF_TIMING === "1"
+        ? { perfTimingEnabled: true }
+        : {}),
+    };
   } catch (error) {
     unstable_rethrow(error);
     console.error(
@@ -191,7 +190,7 @@ export async function createPropertyImageUploadAction(propertyId, input) {
 }
 
 export async function confirmPropertyImageUploadAction(propertyId, input) {
-  await requireAdmin();
+  const adminUser = await requireAdmin();
   if (!isValidUuid(propertyId)) {
     return { status: "error", message: "ID properti tidak valid." };
   }
@@ -204,6 +203,7 @@ export async function confirmPropertyImageUploadAction(propertyId, input) {
   let objectNeedsCleanup = true;
   try {
     const objectInfo = await getPropertyImageObjectInfo(
+      adminUser,
       propertyId,
       input.storageKey,
     );
@@ -216,7 +216,7 @@ export async function confirmPropertyImageUploadAction(propertyId, input) {
       objectInfo.mimeType !== details.value.mimeType ||
       !input.storageKey.endsWith(`.${expectedExtension}`)
     ) {
-      await deletePropertyImageObject(propertyId, input.storageKey);
+      await deletePropertyImageObject(adminUser, propertyId, input.storageKey);
       objectNeedsCleanup = false;
       return {
         status: "error",
@@ -224,7 +224,11 @@ export async function confirmPropertyImageUploadAction(propertyId, input) {
       };
     }
 
-    const url = await getPropertyImagePublicUrl(propertyId, input.storageKey);
+    const url = await getPropertyImagePublicUrl(
+      adminUser,
+      propertyId,
+      input.storageKey,
+    );
     let result;
     try {
       result = await createPropertyImage({
@@ -236,7 +240,11 @@ export async function confirmPropertyImageUploadAction(propertyId, input) {
     } catch (error) {
       unstable_rethrow(error);
       try {
-        await deletePropertyImageObject(propertyId, input.storageKey);
+        await deletePropertyImageObject(
+          adminUser,
+          propertyId,
+          input.storageKey,
+        );
         objectNeedsCleanup = false;
       } catch (cleanupError) {
         unstable_rethrow(cleanupError);
@@ -249,7 +257,7 @@ export async function confirmPropertyImageUploadAction(propertyId, input) {
     }
 
     if (result.status !== "created") {
-      await deletePropertyImageObject(propertyId, input.storageKey);
+      await deletePropertyImageObject(adminUser, propertyId, input.storageKey);
       objectNeedsCleanup = false;
       return {
         status: "error",
@@ -261,7 +269,6 @@ export async function confirmPropertyImageUploadAction(propertyId, input) {
     }
 
     objectNeedsCleanup = false;
-    invalidatePropertyImagePages(propertyId);
     return {
       status: "success",
       message: "Foto properti berhasil disimpan.",
@@ -271,7 +278,11 @@ export async function confirmPropertyImageUploadAction(propertyId, input) {
     unstable_rethrow(error);
     if (objectNeedsCleanup) {
       try {
-        await deletePropertyImageObject(propertyId, input.storageKey);
+        await deletePropertyImageObject(
+          adminUser,
+          propertyId,
+          input.storageKey,
+        );
       } catch (cleanupError) {
         unstable_rethrow(cleanupError);
         console.error(
@@ -312,7 +323,6 @@ export async function reorderPropertyImagesAction(propertyId, imageIds) {
     if (result.status === "invalid_order") {
       return { status: "error", message: "Urutan foto tidak valid." };
     }
-    invalidatePropertyImagePages(propertyId);
     return { status: "success", message: "Urutan foto berhasil diperbarui." };
   } catch (error) {
     unstable_rethrow(error);
@@ -335,7 +345,6 @@ export async function setPropertyImageCoverAction(propertyId, imageId) {
     if (result.status === "not_found") {
       return { status: "error", message: "Foto properti tidak ditemukan." };
     }
-    invalidatePropertyImagePages(propertyId);
     return { status: "success", message: "Sampul properti berhasil diperbarui." };
   } catch (error) {
     unstable_rethrow(error);
@@ -378,7 +387,6 @@ export async function updatePropertyImageDetailsAction(
     if (result.status === "not_found") {
       return { status: "error", message: "Foto properti tidak ditemukan." };
     }
-    invalidatePropertyImagePages(propertyId);
     return { status: "success", message: "Detail foto berhasil diperbarui." };
   } catch (error) {
     unstable_rethrow(error);
@@ -394,7 +402,7 @@ export async function updatePropertyImageDetailsAction(
 }
 
 export async function deletePropertyImageAction(propertyId, imageId) {
-  await requireAdmin();
+  const adminUser = await requireAdmin();
   if (!isValidUuid(propertyId) || !isValidUuid(imageId)) {
     return { status: "error", message: "ID properti atau foto tidak valid." };
   }
@@ -405,12 +413,11 @@ export async function deletePropertyImageAction(propertyId, imageId) {
       return { status: "error", message: "Foto properti tidak ditemukan." };
     }
 
-    await deletePropertyImageObject(propertyId, image.storageKey);
+    await deletePropertyImageObject(adminUser, propertyId, image.storageKey);
     const result = await deletePropertyImage(propertyId, imageId);
     if (result.status === "not_found") {
       return { status: "error", message: "Foto properti tidak ditemukan." };
     }
-    invalidatePropertyImagePages(propertyId);
     return { status: "success", message: "Foto properti berhasil dihapus." };
   } catch (error) {
     unstable_rethrow(error);
