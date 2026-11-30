@@ -1,29 +1,30 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import {
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import AdminIcon from "../components/admin-icon";
 import AdminShell from "../components/admin-shell";
 import {
-  deleteMockFacility,
-  FACILITY_CATEGORIES,
+  createFacilityAction,
+  deleteFacilityAction,
+  setFacilityActiveAction,
+  updateFacilityAction,
+} from "./actions";
+import { useFacilities } from "../hooks/use-facilities";
+import {
   getAssignmentsSnapshot,
-  getFacilitiesSnapshot,
   getServerAssignmentsSnapshot,
-  getServerFacilitiesSnapshot,
   getAssignmentCountForFacilityList,
-  saveMockFacility,
-  setMockFacilityActive,
   subscribeToAssignments,
-  subscribeToFacilities,
-  updateMockFacility,
 } from "../lib/mock-facilities";
 
 const EMPTY_FACILITY = {
   name: "",
-  category: "",
   icon: "properties",
   description: "",
-  scope: "Both",
 };
 
 const ICON_OPTIONS = [
@@ -36,19 +37,16 @@ const ICON_OPTIONS = [
   ["security", "Keamanan"],
   ["laundry", "Laundry"],
   ["service", "Layanan"],
+  ["ac", "AC"],
+  ["gym", "Gym"],
+  ["kolamrenang", "Kolam renang"],
+  ["kursi", "Kursi"],
+  ["lemari", "Lemari"],
+  ["meja", "Meja"],
+  ["shower", "Shower"],
+  ["toilet", "Toilet"],
+  ["tv", "TV"],
 ];
-const CATEGORY_LABELS = {
-  Bedroom: "Kamar tidur",
-  Bathroom: "Kamar mandi",
-  Internet: "Internet",
-  Kitchen: "Dapur",
-  Parking: "Parkir",
-  Security: "Keamanan",
-  Laundry: "Laundry",
-  "Common Area": "Area bersama",
-  Services: "Layanan",
-};
-
 const INPUT_CLASS =
   "mt-2 min-h-11 w-full rounded-xl border border-[#e4e1d9] bg-white px-3.5 text-sm text-[#292923] outline-none transition focus:border-[#9b7e53] focus:ring-2 focus:ring-[#9b7e53]/10";
 
@@ -78,10 +76,8 @@ function FacilityDialog({ facility, onClose, onSave, isSaving, error }) {
     const formData = new FormData(event.currentTarget);
     onSave({
       name: String(formData.get("name") || "").trim(),
-      category: String(formData.get("category") || ""),
       icon: String(formData.get("icon") || "properties"),
       description: String(formData.get("description") || "").trim(),
-      scope: String(formData.get("scope") || "Both"),
     });
   }
 
@@ -133,46 +129,6 @@ function FacilityDialog({ facility, onClose, onSave, isSaving, error }) {
               value={values.name}
             />
           </label>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block text-xs font-medium text-[#56554e]" htmlFor="facility-category">
-              Kategori fasilitas <span className="text-[#a56a58]">*</span>
-              <select
-                className={INPUT_CLASS}
-                id="facility-category"
-                name="category"
-                onChange={(event) =>
-                  setValues((current) => ({ ...current, category: event.target.value }))
-                }
-                required
-                value={values.category}
-              >
-                <option value="">Pilih kategori</option>
-                {FACILITY_CATEGORIES.map((category) => (
-                  <option key={category} value={category}>
-                    {CATEGORY_LABELS[category] || category}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="block text-xs font-medium text-[#56554e]" htmlFor="facility-scope">
-              Tersedia untuk
-              <select
-                className={INPUT_CLASS}
-                id="facility-scope"
-                name="scope"
-                onChange={(event) =>
-                  setValues((current) => ({ ...current, scope: event.target.value }))
-                }
-                value={values.scope}
-              >
-                <option value="Both">Properti dan kamar</option>
-                <option value="Property">Properti saja</option>
-                <option value="Room">Kamar saja</option>
-              </select>
-            </label>
-          </div>
 
           <label className="block text-xs font-medium text-[#56554e]" htmlFor="facility-icon">
             Ikon
@@ -311,18 +267,18 @@ function DeleteFacilityDialog({ facility, usageCount, onClose, onConfirm, onDeac
 }
 
 function FacilitiesPage() {
-  const facilitiesSnapshot = useSyncExternalStore(
-    subscribeToFacilities,
-    getFacilitiesSnapshot,
-    getServerFacilitiesSnapshot,
-  );
+  const {
+    facilities,
+    setFacilities,
+    isLoading: isFacilitiesLoading,
+    error: facilitiesError,
+  } = useFacilities();
   const assignmentsSnapshot = useSyncExternalStore(
     subscribeToAssignments,
     getAssignmentsSnapshot,
     getServerAssignmentsSnapshot,
   );
   const [search, setSearch] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [editingFacility, setEditingFacility] = useState(null);
   const [showForm, setShowForm] = useState(false);
@@ -334,16 +290,15 @@ function FacilitiesPage() {
 
   const filteredFacilities = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
-    return facilitiesSnapshot.facilities
+    return facilities
       .filter(
         (facility) =>
           (!query || facility.name?.toLocaleLowerCase().includes(query)) &&
-          (!categoryFilter || facility.category === categoryFilter) &&
           (statusFilter === "" ||
             (statusFilter === "Active" ? facility.isActive !== false : facility.isActive === false)),
       )
       .sort((left, right) => left.name.localeCompare(right.name));
-  }, [facilitiesSnapshot.facilities, search, categoryFilter, statusFilter]);
+  }, [facilities, search, statusFilter]);
 
   function openCreateForm() {
     setEditingFacility(null);
@@ -359,17 +314,25 @@ function FacilitiesPage() {
     setShowForm(true);
   }
 
-  function saveFacility(values) {
+  async function saveFacility(values) {
     setIsSaving(true);
     setFormError("");
     try {
-      if (editingFacility) {
-        updateMockFacility(editingFacility.id, values);
-        setFeedback(`${values.name} berhasil diperbarui.`);
-      } else {
-        saveMockFacility(values);
-        setFeedback(`${values.name} berhasil ditambahkan.`);
-      }
+      const result = editingFacility
+        ? await updateFacilityAction(editingFacility.id, values)
+        : await createFacilityAction(values);
+      if (result.status !== "success") throw new Error(result.message);
+
+      setFacilities((current) =>
+        editingFacility
+          ? current.map((facility) =>
+              facility.id === result.facility.id ? result.facility : facility,
+            )
+          : [result.facility, ...current],
+      );
+      setFeedback(
+        `${values.name} berhasil ${editingFacility ? "diperbarui" : "ditambahkan"}.`,
+      );
       setShowForm(false);
     } catch (error) {
       setFormError(
@@ -380,11 +343,18 @@ function FacilitiesPage() {
     }
   }
 
-  function toggleStatus(facility) {
+  async function toggleStatus(facility) {
     try {
-      setMockFacilityActive(facility.id, facility.isActive === false);
+      const isActive = facility.isActive === false;
+      const result = await setFacilityActiveAction(facility.id, isActive);
+      if (result.status !== "success") throw new Error(result.message);
+      setFacilities((current) =>
+        current.map((item) =>
+          item.id === result.facility.id ? result.facility : item,
+        ),
+      );
       setFeedback(
-        `${facility.name} berhasil ${facility.isActive === false ? "diaktifkan" : "dinonaktifkan"}.`,
+        `${facility.name} berhasil ${isActive ? "diaktifkan" : "dinonaktifkan"}.`,
       );
     } catch (error) {
       setFeedback(
@@ -393,11 +363,15 @@ function FacilitiesPage() {
     }
   }
 
-  function confirmDelete() {
+  async function confirmDelete() {
     if (!pendingDelete) return;
     setDeleteError("");
     try {
-      deleteMockFacility(pendingDelete.id);
+      const result = await deleteFacilityAction(pendingDelete.id);
+      if (result.status !== "success") throw new Error(result.message);
+      setFacilities((current) =>
+        current.filter((facility) => facility.id !== pendingDelete.id),
+      );
       setFeedback(`${pendingDelete.name} berhasil dihapus.`);
       setPendingDelete(null);
     } catch (error) {
@@ -407,10 +381,16 @@ function FacilitiesPage() {
     }
   }
 
-  function deactivateFromDialog() {
+  async function deactivateFromDialog() {
     if (!pendingDelete) return;
     try {
-      setMockFacilityActive(pendingDelete.id, false);
+      const result = await setFacilityActiveAction(pendingDelete.id, false);
+      if (result.status !== "success") throw new Error(result.message);
+      setFacilities((current) =>
+        current.map((facility) =>
+          facility.id === result.facility.id ? result.facility : facility,
+        ),
+      );
       setFeedback(`${pendingDelete.name} berhasil dinonaktifkan.`);
       setPendingDelete(null);
     } catch (error) {
@@ -420,10 +400,8 @@ function FacilitiesPage() {
     }
   }
 
-  const isLoading =
-    facilitiesSnapshot.isLoading || assignmentsSnapshot.isLoading;
-  const loadError =
-    facilitiesSnapshot.error || assignmentsSnapshot.error;
+  const isLoading = isFacilitiesLoading || assignmentsSnapshot.isLoading;
+  const loadError = facilitiesError || assignmentsSnapshot.error;
 
   return (
     <AdminShell title="Fasilitas & Amenitas">
@@ -468,7 +446,7 @@ function FacilitiesPage() {
       )}
 
       <section className="mb-5 rounded-2xl border border-[#e9e7e0] bg-white p-4 sm:p-5">
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_200px_160px]">
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_160px]">
           <label className="text-[10px] font-medium text-[#77756d]">
             Cari fasilitas
             <span className="relative mt-1.5 block">
@@ -484,21 +462,6 @@ function FacilitiesPage() {
                 value={search}
               />
             </span>
-          </label>
-          <label className="text-[10px] font-medium text-[#77756d]">
-            Kategori
-            <select
-              className="mt-1.5 h-10 w-full rounded-xl border border-[#e4e1d9] bg-white px-3 text-xs outline-none focus:border-[#9b7e53]"
-              onChange={(event) => setCategoryFilter(event.target.value)}
-              value={categoryFilter}
-            >
-              <option value="">Semua kategori</option>
-              {FACILITY_CATEGORIES.map((category) => (
-                <option key={category} value={category}>
-                  {CATEGORY_LABELS[category] || category}
-                </option>
-              ))}
-            </select>
           </label>
           <label className="text-[10px] font-medium text-[#77756d]">
             Status
@@ -542,16 +505,16 @@ function FacilitiesPage() {
               <AdminIcon className="h-5 w-5" name="bed" />
             </span>
             <p className="mt-4 text-sm font-medium">
-              {facilitiesSnapshot.facilities.length
+              {facilities.length
                 ? "Fasilitas tidak ditemukan"
                 : "Belum ada fasilitas"}
             </p>
             <p className="mt-1 max-w-sm text-xs leading-5 text-[#89877f]">
-              {facilitiesSnapshot.facilities.length
+              {facilities.length
                 ? "Coba ubah pencarian atau filter."
                 : "Buat fasilitas sebelum menugaskan amenitas ke properti atau kamar."}
             </p>
-            {facilitiesSnapshot.facilities.length === 0 && (
+            {facilities.length === 0 && (
               <button
                 className="mt-5 rounded-full border border-[#d9d6cd] px-4 py-2 text-xs font-medium hover:bg-[#f7f6f2]"
                 onClick={openCreateForm}
@@ -563,14 +526,12 @@ function FacilitiesPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[980px] border-collapse text-left">
+            <table className="w-full min-w-[760px] border-collapse text-left">
               <thead>
                 <tr className="bg-[#faf9f6] text-[9px] uppercase tracking-[0.1em] text-[#89877f]">
                   <th className="px-5 py-3 font-medium">Nama Fasilitas</th>
-                  <th className="px-4 py-3 font-medium">Kategori</th>
                   <th className="px-4 py-3 font-medium">Ikon</th>
                   <th className="px-4 py-3 font-medium">Deskripsi</th>
-                  <th className="px-4 py-3 font-medium">Tersedia untuk</th>
                   <th className="px-4 py-3 font-medium">Status</th>
                   <th className="px-4 py-3 font-medium">Jumlah Penugasan</th>
                   <th className="px-4 py-3 font-medium">Tindakan</th>
@@ -580,9 +541,6 @@ function FacilitiesPage() {
                 {filteredFacilities.map((facility) => (
                   <tr className="text-xs" key={facility.id}>
                     <td className="px-5 py-4 font-medium">{facility.name}</td>
-                    <td className="px-4 py-4 text-[#77756d]">
-                      {CATEGORY_LABELS[facility.category] || facility.category}
-                    </td>
                     <td className="px-4 py-4">
                       <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#f7f6f2] text-[#716246]">
                         <AdminIcon className="h-4 w-4" name={facility.icon || "properties"} />
@@ -593,13 +551,6 @@ function FacilitiesPage() {
                         {facility.description || "Tidak disebutkan"}
                       </span>
                     </td>
-                    <td className="px-4 py-4 text-[#77756d]">
-                      {facility.scope === "Property"
-                        ? "Properti saja"
-                        : facility.scope === "Room"
-                          ? "Kamar saja"
-                          : "Properti dan kamar"}
-                    </td>
                     <td className="px-4 py-4">
                       <StatusBadge active={facility.isActive !== false} />
                     </td>
@@ -607,7 +558,7 @@ function FacilitiesPage() {
                       {getAssignmentCountForFacilityList(
                         facility.id,
                         assignmentsSnapshot.assignments,
-                      )}
+                      ) + facility.propertyAssignmentCount}
                     </td>
                     <td className="px-4 py-4">
                       <div className="flex items-center gap-1">
@@ -671,7 +622,7 @@ function FacilitiesPage() {
             ? getAssignmentCountForFacilityList(
                 pendingDelete.id,
                 assignmentsSnapshot.assignments,
-              )
+              ) + pendingDelete.propertyAssignmentCount
             : 0
         }
       />

@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { notFound, unstable_rethrow } from "next/navigation";
 import AdminShell from "../../../components/admin-shell";
 import { requireAdmin } from "../../../../../lib/auth/server";
+import { listFacilities } from "../../../../../lib/repositories/facilities";
 import { getPropertyById } from "../../../../../lib/repositories/properties";
 import EditProperty from "./edit-property";
 
@@ -33,12 +34,16 @@ async function EditPropertyData({ params }) {
   await connection();
 
   let property = null;
+  let facilities = [];
   let errorCode = null;
 
   try {
     await requireAdmin();
     const { id } = await params;
-    property = await getPropertyById(id);
+    [property, facilities] = await Promise.all([
+      getPropertyById(id),
+      listFacilities(),
+    ]);
   } catch (error) {
     unstable_rethrow(error);
     errorCode = getSafeErrorCode(error);
@@ -58,7 +63,7 @@ async function EditPropertyData({ params }) {
     );
   }
 
-  return <EditProperty property={property} />;
+  return <EditProperty facilities={facilities} property={property} />;
 }
 
 export default function EditPropertyPage({ params }) {

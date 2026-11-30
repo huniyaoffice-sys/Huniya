@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import AdminShell from "../../components/admin-shell";
 import PropertyForm from "../../components/property-form";
 import { requireAdmin } from "../../../../lib/auth/server";
+import { listFacilities } from "../../../../lib/repositories/facilities";
 
 function AddPropertyLoading() {
   return (
@@ -19,7 +20,8 @@ function AddPropertyLoading() {
 async function AddPropertyForm() {
   await connection();
   await requireAdmin();
-  return <PropertyForm />;
+  const facilities = await listFacilities();
+  return <PropertyForm facilities={facilities} />;
 }
 
 function AddPropertyPage() {

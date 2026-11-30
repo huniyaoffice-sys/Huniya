@@ -1,3 +1,15 @@
+const FILE_ICONS = new Set([
+  "ac",
+  "gym",
+  "kolamrenang",
+  "kursi",
+  "lemari",
+  "meja",
+  "shower",
+  "toilet",
+  "tv",
+]);
+
 const ICON_PATHS = {
   dashboard: (
     <>
@@ -141,6 +153,27 @@ const ICON_PATHS = {
 };
 
 function AdminIcon({ name, className = "h-5 w-5" }) {
+  if (FILE_ICONS.has(name)) {
+    const iconUrl = `/icon/${name}.svg`;
+    return (
+      <span
+        aria-hidden="true"
+        className={`inline-block shrink-0 ${className}`}
+        style={{
+          backgroundColor: "currentColor",
+          maskImage: `url("${iconUrl}")`,
+          maskPosition: "center",
+          maskRepeat: "no-repeat",
+          maskSize: "contain",
+          WebkitMaskImage: `url("${iconUrl}")`,
+          WebkitMaskPosition: "center",
+          WebkitMaskRepeat: "no-repeat",
+          WebkitMaskSize: "contain",
+        }}
+      />
+    );
+  }
+
   return (
     <svg
       aria-hidden="true"

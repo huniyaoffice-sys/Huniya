@@ -3,13 +3,14 @@ import Image from "next/image";
 import Link from "next/link";
 import { connection } from "next/server";
 import { unstable_rethrow } from "next/navigation";
+import AdminIcon from "../admin/components/admin-icon";
+import { getPropertyTypeLabel } from "../../lib/property-types";
 import { listPublishedPropertiesNearby } from "../../lib/repositories/public-property-search";
 
 const DEFAULT_RADIUS_KM = 5;
 const DEFAULT_MAX_PRICE = 3_000_000;
 const MAX_RADIUS_KM = 20;
 const MAX_PRICE = 10_000_000;
-
 function getSafeErrorCode(error) {
   const isSafeCode = (value) =>
     typeof value === "string" && /^[A-Za-z0-9_-]{1,32}$/.test(value);
@@ -48,6 +49,36 @@ function formatPrice(value) {
     currency: "IDR",
     maximumFractionDigits: 0,
   }).format(value);
+}
+
+function getCompactAddress(property) {
+  const normalize = (value) => value.trim().toLocaleLowerCase("id-ID");
+  const knownLocations = new Set(
+    [property.name, property.subdistrict, property.district, property.city]
+      .filter(Boolean)
+      .map(normalize),
+  );
+  const road = (property.fullAddress || "")
+    .split(",")
+    .map((part) => part.trim())
+    .find((part) => {
+      const normalized = normalize(part);
+      return (
+        normalized &&
+        !knownLocations.has(normalized) &&
+        !/^(kecamatan|kelurahan|desa|kota|kabupaten|provinsi|indonesia)\b/i.test(
+          part,
+        ) &&
+        !/\b\d{5}\b/.test(part)
+      );
+    });
+
+  const parts = [road, property.district, property.city].filter(Boolean);
+  return parts.filter(
+    (part, index) =>
+      parts.findIndex((candidate) => normalize(candidate) === normalize(part)) ===
+      index,
+  );
 }
 
 function SearchLoading() {
@@ -169,12 +200,10 @@ async function SearchResults({ searchParams }) {
               </p>
               <ul className="space-y-4">
                 {properties.map((property) => {
-                  const addressParts = [
-                    property.fullAddress,
-                    property.subdistrict,
-                    property.district,
-                    property.city,
-                  ].filter(Boolean);
+                  const addressParts = getCompactAddress(property);
+                  const visibleFacilities = property.facilities.slice(0, 5);
+                  const remainingFacilities =
+                    property.facilities.length - visibleFacilities.length;
 
                   return (
                     <li
@@ -202,19 +231,42 @@ async function SearchResults({ searchParams }) {
                         </div>
                       )}
                       <div className="flex min-w-0 flex-1 items-start justify-between gap-4 p-4">
-                        <div>
+                        <div className="min-w-0 flex-1">
                           {property.propertyType && (
                             <p className="text-xs text-stone-500">
-                              {property.propertyType}
+                              {getPropertyTypeLabel(property.propertyType)}
                             </p>
                           )}
                           <h3 className="mt-1 text-lg font-semibold">
                             {property.name}
                           </h3>
                           {addressParts.length > 0 && (
-                            <p className="mt-1 text-sm text-stone-600">
+                            <p className="mt-1 line-clamp-2 text-xs leading-4 text-stone-500">
                               {addressParts.join(", ")}
                             </p>
+                          )}
+                          {property.facilities.length > 0 && (
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              {visibleFacilities.map((facility) => (
+                                <span
+                                  className="inline-flex max-w-full items-center gap-1 rounded-full border border-stone-200 px-2 py-1 text-[11px] leading-none text-stone-600"
+                                  key={facility.id}
+                                >
+                                  {facility.icon && (
+                                    <AdminIcon
+                                      className="h-3 w-3 shrink-0"
+                                      name={facility.icon}
+                                    />
+                                  )}
+                                  <span className="truncate">{facility.name}</span>
+                                </span>
+                              ))}
+                              {remainingFacilities > 0 && (
+                                <span className="inline-flex items-center rounded-full border border-stone-200 px-2 py-1 text-[11px] leading-none text-stone-500">
+                                  +{remainingFacilities} lagi
+                                </span>
+                              )}
+                            </div>
                           )}
                           <p className="mt-3 font-semibold">
                             {formatPrice(property.startingPrice)}

@@ -3,37 +3,28 @@
 import { useState } from "react";
 import Link from "next/link";
 import AdminIcon from "./admin-icon";
+import { useFacilities } from "../hooks/use-facilities";
 import { saveTargetFacilityAssignments } from "../lib/mock-facilities";
-
-const FACILITY_CATEGORY_LABELS = {
-  Bedroom: "Kamar tidur",
-  Bathroom: "Kamar mandi",
-  Internet: "Internet",
-  Kitchen: "Dapur",
-  Parking: "Parkir",
-  Security: "Keamanan",
-  Laundry: "Laundry",
-  "Common Area": "Area bersama",
-  Services: "Layanan",
-};
 
 function PropertyAmenitiesDialog({
   property,
-  facilities,
+  facilities: initialFacilities = [],
   initialFacilityIds,
-  isLoading,
-  loadError,
+  isLoading: isLoadingProp,
+  loadError: loadErrorProp,
   onClose,
   onSaved,
 }) {
+  const {
+    facilities,
+    isLoading: isLoadingCatalog,
+    error: catalogError,
+  } = useFacilities(initialFacilities);
+  const isLoading = isLoadingProp || isLoadingCatalog;
+  const loadError = loadErrorProp || catalogError;
   const [selectedIds, setSelectedIds] = useState(initialFacilityIds);
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
-  const availableFacilities = facilities.filter(
-    (facility) =>
-      facility.scope === "Both" || facility.scope === "Property",
-  );
-
   function toggleFacility(facility) {
     setSelectedIds((current) =>
       current.includes(facility.id)
@@ -108,7 +99,7 @@ function PropertyAmenitiesDialog({
             <p className="rounded-lg bg-[#fbf2f0] px-3 py-2 text-xs text-[#94594e]" role="alert">
               Fasilitas tidak dapat dimuat: {loadError}
             </p>
-          ) : availableFacilities.length === 0 ? (
+          ) : facilities.length === 0 ? (
             <div className="rounded-xl bg-[#f7f6f2] px-4 py-5 text-center">
               <p className="text-xs text-[#77756d]">
                 Tidak ada fasilitas yang tersedia untuk tingkat properti.
@@ -121,7 +112,7 @@ function PropertyAmenitiesDialog({
               </Link>
             </div>
           ) : (
-            availableFacilities.map((facility) => {
+            facilities.map((facility) => {
               const isSelected = selectedIds.includes(facility.id);
               const isInactive = facility.isActive === false;
               return (
@@ -145,9 +136,6 @@ function PropertyAmenitiesDialog({
                   <span className="min-w-0 flex-1">
                     <span className="block font-medium text-[#373630]">
                       {facility.name}
-                    </span>
-                    <span className="mt-0.5 block text-[10px] text-[#89877f]">
-                      {FACILITY_CATEGORY_LABELS[facility.category] || facility.category}
                     </span>
                   </span>
                   {isInactive && (

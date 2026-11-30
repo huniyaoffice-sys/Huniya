@@ -1,6 +1,6 @@
-# Prisma database baseline
+# Prisma database schema
 
-The Prisma schema is the source for the five application tables. The migration
+The Prisma schema is the source for the application tables. The migration
 `20261121100859_0_init` was generated with `prisma migrate dev --create-only`;
 its SQL has not been applied to Supabase.
 
@@ -16,6 +16,9 @@ intermediate `ALTER`, `DROP`, and replacement steps.
 | `Membership` | `public.memberships` | `20261115185800`, `20261115220000` | Monthly-only checks, nullable user reference, `former_user_id`, and delete behavior retained. |
 | `Payment` | `public.payments` | `20261115185900` | Lynk ID method, payment status checks, and relations retained. |
 | `Property` | `public.properties` | `20261115080000` | PostGIS geography, checks, indexes, update trigger, and RLS retained. |
+| `PropertyImage` | `public.property_images` | `20261122184026` | Property photo metadata and storage references. |
+| `Facility` | `public.facilities` | `20261130193000` | Shared facility catalog used by property assignments. |
+| `PropertyFacility` | `public.property_facilities` | `20261130193000` | Property-to-facility join table with a composite primary key. |
 | `AccountDeletionAudit` | `public.account_deletion_audit` | `20261115220000` | Role/status checks, pending-target uniqueness, and audit behavior retained. |
 
 The legacy columns with allowed-value constraints are PostgreSQL `text`, not
@@ -26,10 +29,11 @@ constraints are in the baseline SQL rather than changing the stored types.
 
 | Object | Legacy migration(s) | Baseline status |
 | --- | --- | --- |
+| Facility catalog and property assignments | `20261130193000` | Facility tables, foreign keys, composite assignment key, RLS, and grants included. |
 | `extensions` schema and PostGIS extension | `20261115080000` | Included before the property table. |
 | `profiles.id` foreign key to `auth.users(id)` | `20261115161000` | Included with `ON DELETE CASCADE`; intentionally not modeled as a Prisma `auth` schema. |
 | Stored `profiles.normalized_email` and partial unique index | `20261115203000`, `20261115211600` | Included in SQL. |
-| Role, registration, membership, payment, property, and deletion-audit checks | `20261115080000`, `20261115161000`, `20261115185800`, `20261115185900`, `20261115211600`, `20261115220000` | Final constraints included. |
+| Role, registration, membership, payment, property, and deletion-audit checks | `20261115080000`, `20261115161000`, `20261115185800`, `20261115185900`, `20261115211600`, `20261115220000`, `20261130193000` | Final constraints included, including the `Texas` property type. |
 | Property GIST index and location comment | `20261115080000` | Included in SQL. |
 | Timestamp triggers | `20261115080000`, `20261115161000`, `20261115185800` | Property, profile, and membership triggers included. |
 | Auth profile-provisioning trigger | `20261115211600` | Included with the admin-member metadata marker. |

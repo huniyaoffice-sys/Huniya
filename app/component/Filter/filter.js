@@ -353,6 +353,13 @@ function Filter() {
               width={56}
             />
           </button>
+          <button
+            aria-label="Texas property"
+            className="h-14 w-14 cursor-pointer rounded-xl p-1 text-xs font-medium hover:border-2 hover:border-white"
+            type="button"
+          >
+            Texas
+          </button>
         </div>
 
         <RangeFilter

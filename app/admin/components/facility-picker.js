@@ -1,26 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useSyncExternalStore } from "react";
 import AdminIcon from "./admin-icon";
-import {
-  getFacilitiesSnapshot,
-  getServerFacilitiesSnapshot,
-  subscribeToFacilities,
-} from "../lib/mock-facilities";
+import { useFacilities } from "../hooks/use-facilities";
 
 function FacilityPicker({ scope, selectedIds, onChange }) {
-  const { facilities, error, isLoading } = useSyncExternalStore(
-    subscribeToFacilities,
-    getFacilitiesSnapshot,
-    getServerFacilitiesSnapshot,
-  );
+  const { facilities, error, isLoading } = useFacilities();
   const scopeLabel = scope === "property" ? "Amenitas properti" : "Amenitas kamar";
-  const availableFacilities = facilities.filter(
-    (facility) =>
-      facility.scope === "Both" ||
-      facility.scope === (scope === "property" ? "Property" : "Room"),
-  );
 
   function toggleFacility(facility) {
     const isSelected = selectedIds.includes(facility.id);
@@ -50,7 +36,7 @@ function FacilityPicker({ scope, selectedIds, onChange }) {
         <p className="rounded-lg bg-[#fbf2f0] px-3 py-2 text-xs text-[#94594e]" role="alert">
           Fasilitas tidak dapat dimuat: {error}
         </p>
-      ) : availableFacilities.length === 0 ? (
+      ) : facilities.length === 0 ? (
         <div className="rounded-xl bg-[#f7f6f2] px-4 py-4">
           <p className="text-xs text-[#77756d]">
             Belum ada fasilitas untuk tingkat ini.
@@ -64,7 +50,7 @@ function FacilityPicker({ scope, selectedIds, onChange }) {
         </div>
       ) : (
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {availableFacilities.map((facility) => {
+          {facilities.map((facility) => {
             const isSelected = selectedIds.includes(facility.id);
             const isInactive = facility.isActive === false;
             return (

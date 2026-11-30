@@ -12,12 +12,13 @@ import {
   getPropertyById,
   updateProperty,
 } from "../../../lib/repositories/properties";
+import { PROPERTY_TYPES } from "../../../lib/property-types";
 import { deletePropertyImageObjects } from "../../../lib/storage/property-image-storage";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/;
-const PROPERTY_TYPES = new Set(["Male", "Female", "Mixed"]);
+const VALID_PROPERTY_TYPES = new Set(PROPERTY_TYPES);
 const PROPERTY_CATEGORIES = new Set(["Exclusive", "Standard"]);
 
 function isRecord(value) {
@@ -157,7 +158,7 @@ function parsePropertyInput(input) {
   const parsedType = parseEnum(
     input.propertyType,
     "Tipe properti",
-    PROPERTY_TYPES,
+    VALID_PROPERTY_TYPES,
   );
   if (parsedType.error) return parsedType;
 
@@ -210,6 +211,18 @@ function parsePropertyInput(input) {
   const ownerWhatsapp = parseOwnerWhatsapp(input.ownerWhatsapp);
   if (ownerWhatsapp.error) return ownerWhatsapp;
 
+  const facilityIds = input.facilityIds ?? [];
+  if (
+    !Array.isArray(facilityIds) ||
+    facilityIds.length > 500 ||
+    facilityIds.some(
+      (facilityId) =>
+        typeof facilityId !== "string" || !UUID_PATTERN.test(facilityId),
+    )
+  ) {
+    return { error: "Daftar fasilitas yang dipilih tidak valid." };
+  }
+
   return {
     value: {
       name: parsedName.value,
@@ -221,6 +234,7 @@ function parsePropertyInput(input) {
       startingPrice: startingPrice.value,
       ownerWhatsapp: ownerWhatsapp.value,
       listingStatus: parsedListingStatus.value,
+      facilityIds: [...new Set(facilityIds)],
     },
   };
 }

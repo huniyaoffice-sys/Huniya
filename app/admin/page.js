@@ -6,6 +6,7 @@ import AdminIcon from "./components/admin-icon";
 import AdminShell from "./components/admin-shell";
 import { requireAdmin } from "../../lib/auth/server";
 import { prisma } from "../../lib/prisma";
+import { getPropertyTypeLabel } from "../../lib/property-types";
 import { listProperties } from "../../lib/repositories/properties";
 
 function getSafeErrorCode(error) {
@@ -197,13 +198,10 @@ function DashboardContent({
                       {property.city || "Tidak disebutkan"}
                     </td>
                     <td className="px-4 py-4 text-[#77756d]">
-                      {property.propertyType === "Male"
-                        ? "Khusus pria"
-                        : property.propertyType === "Female"
-                          ? "Khusus wanita"
-                          : property.propertyType === "Mixed"
-                            ? "Campuran"
-                            : property.propertyType || "Tidak disebutkan"}
+                      {getPropertyTypeLabel(
+                        property.propertyType,
+                        "Tidak disebutkan",
+                      )}
                     </td>
                     <td className="px-4 py-4 text-[#77756d]">
                       {formatCreatedDate(property.createdAt)}

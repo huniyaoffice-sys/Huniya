@@ -1,9 +1,11 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import AdminIcon from "../components/admin-icon";
+import { getPropertyTypeLabel } from "../../../lib/property-types";
 import { deletePropertyAction } from "./actions";
 
 const STATUS_STYLES = {
@@ -11,12 +13,6 @@ const STATUS_STYLES = {
   Published: "bg-[#e7f0e9] text-[#42684c]",
 };
 const STATUS_LABELS = { Draft: "Draf", Published: "Dipublikasikan" };
-const PROPERTY_TYPE_LABELS = {
-  Male: "Khusus pria",
-  Female: "Khusus wanita",
-  Mixed: "Campuran",
-};
-
 function formatCreatedDate(date) {
   if (typeof date !== "string") return "Tidak disebutkan";
   const parsedDate = new Date(date);
@@ -41,7 +37,22 @@ function StatusBadge({ status }) {
   );
 }
 
-function PropertyImage() {
+function PropertyImage({ src, name }) {
+  if (src) {
+    return (
+      <span className="relative flex h-11 w-14 overflow-hidden rounded-lg bg-[#f1f0eb]">
+        <Image
+          alt={`Foto ${name}`}
+          className="object-cover"
+          fill
+          sizes="56px"
+          src={src}
+          unoptimized
+        />
+      </span>
+    );
+  }
+
   return (
     <span className="flex h-11 w-14 items-center justify-center rounded-lg bg-[#f1f0eb] text-[#a19e94]">
       <AdminIcon className="h-4 w-4" name="properties" />
@@ -257,14 +268,14 @@ export default function PropertiesList({
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[980px] border-collapse text-left">
+              <table className="w-full min-w-[1120px] border-collapse text-left">
                 <thead>
                   <tr className="bg-[#faf9f6] text-[9px] uppercase tracking-[0.1em] text-[#89877f]">
                     <th className="px-4 py-3 font-medium">Gambar</th>
                     <th className="px-4 py-3 font-medium">Nama Properti</th>
                     <th className="px-4 py-3 font-medium">Kode Properti</th>
                     <th className="px-4 py-3 font-medium">Kota</th>
-                    <th className="px-4 py-3 font-medium">Kecamatan</th>
+                    <th className="px-4 py-3 font-medium">Fasilitas</th>
                     <th className="px-4 py-3 font-medium">Jenis Properti</th>
                     <th className="px-4 py-3 font-medium">Status Publikasi</th>
                     <th className="px-4 py-3 font-medium">Tanggal Dibuat</th>
@@ -275,7 +286,7 @@ export default function PropertiesList({
                   {items.map((property) => (
                     <tr className="text-xs" key={property.id}>
                       <td className="px-4 py-3">
-                        <PropertyImage />
+                        <PropertyImage name={property.name} src={property.imageUrl} />
                       </td>
                       <td className="max-w-[200px] px-4 py-3 font-medium">
                         <span className="line-clamp-2">
@@ -288,13 +299,29 @@ export default function PropertiesList({
                       <td className="px-4 py-3 text-[#77756d]">
                         {property.city || "Tidak disebutkan"}
                       </td>
-                      <td className="px-4 py-3 text-[#77756d]">
-                        {property.district || "Tidak disebutkan"}
+                      <td className="px-4 py-3">
+                        {property.facilityNames?.length ? (
+                          <div className="flex max-w-[260px] flex-wrap gap-1">
+                            {property.facilityNames.map((name) => (
+                              <span
+                                className="rounded-full border border-[#e4e1d9] bg-[#faf9f6] px-2 py-1 text-[10px] text-[#77756d]"
+                                key={name}
+                              >
+                                {name}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-[#a19e94]">
+                            Belum ada fasilitas
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-[#77756d]">
-                        {PROPERTY_TYPE_LABELS[property.propertyType] ||
-                          property.propertyType ||
-                          "Tidak disebutkan"}
+                        {getPropertyTypeLabel(
+                          property.propertyType,
+                          "Tidak disebutkan",
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <StatusBadge status={property.listingStatus} />

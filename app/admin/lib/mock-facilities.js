@@ -1,70 +1,21 @@
 import { loadMockProperties } from "./mock-properties";
 import { loadMockRooms } from "./mock-rooms";
 import {
-  facilityHasAssignments,
   loadFacilityAssignments,
   targetHasFacilityAssignments,
 } from "./mock-facility-assignment-store";
 
-const FACILITIES_KEY = "huniya-admin-facilities";
 const ASSIGNMENTS_KEY = "huniya-admin-facility-assignments";
-const FACILITY_EVENT = "huniya-admin-facilities-changed";
 const ASSIGNMENT_EVENT = "huniya-admin-facility-assignments-changed";
-const SERVER_FACILITIES_SNAPSHOT = {
-  facilities: [],
-  error: null,
-  isLoading: true,
-};
+const LEGACY_FACILITIES_KEY = "huniya-admin-facilities";
 const SERVER_ASSIGNMENTS_SNAPSHOT = {
   assignments: [],
   error: null,
   isLoading: true,
 };
 
-let lastFacilitiesRawValue;
-let cachedFacilitiesSnapshot = SERVER_FACILITIES_SNAPSHOT;
 let lastAssignmentsRawValue;
 let cachedAssignmentsSnapshot = SERVER_ASSIGNMENTS_SNAPSHOT;
-
-export const FACILITY_CATEGORIES = [
-  "Bedroom",
-  "Bathroom",
-  "Internet",
-  "Kitchen",
-  "Parking",
-  "Security",
-  "Laundry",
-  "Common Area",
-  "Services",
-];
-
-export function getServerFacilitiesSnapshot() {
-  return SERVER_FACILITIES_SNAPSHOT;
-}
-
-export function getFacilitiesSnapshot() {
-  if (typeof window === "undefined") return SERVER_FACILITIES_SNAPSHOT;
-
-  try {
-    const rawValue = window.localStorage.getItem(FACILITIES_KEY);
-    if (rawValue === lastFacilitiesRawValue) return cachedFacilitiesSnapshot;
-    lastFacilitiesRawValue = rawValue;
-    const facilities = parseArray(rawValue, "Data fasilitas");
-    cachedFacilitiesSnapshot = { facilities, error: null, isLoading: false };
-  } catch (error) {
-    cachedFacilitiesSnapshot = {
-      facilities: [],
-      error: errorMessage(error, "Data fasilitas tidak dapat dimuat."),
-      isLoading: false,
-    };
-  }
-
-  return cachedFacilitiesSnapshot;
-}
-
-export function subscribeToFacilities(onChange) {
-  return subscribeToStorage(FACILITIES_KEY, FACILITY_EVENT, onChange);
-}
 
 export function getServerAssignmentsSnapshot() {
   return SERVER_ASSIGNMENTS_SNAPSHOT;
@@ -98,75 +49,26 @@ export function subscribeToAssignments(onChange) {
   return subscribeToStorage(ASSIGNMENTS_KEY, ASSIGNMENT_EVENT, onChange);
 }
 
-export function loadMockFacilities() {
-  return parseArray(window.localStorage.getItem(FACILITIES_KEY), "Data fasilitas");
-}
-
 export function loadMockFacilityAssignments() {
   return loadFacilityAssignments();
 }
 
-export function saveMockFacility(facility) {
-  validateFacility(facility);
-  const facilities = loadMockFacilities();
-  ensureUniqueFacilityName(facilities, facility.name);
-  const newFacility = {
-    ...facility,
-    id: facility.id || window.crypto.randomUUID(),
-    isActive: facility.isActive !== false,
-    createdAt: facility.createdAt || new Date().toISOString(),
-  };
-  persistFacilities([newFacility, ...facilities]);
-  return newFacility;
+export function loadLegacyFacilities() {
+  return parseArray(
+    window.localStorage.getItem(LEGACY_FACILITIES_KEY),
+    "Data fasilitas lama",
+  ).map((facility) => ({
+    id: facility.id,
+    name: facility.name,
+    icon: facility.icon,
+    description: facility.description,
+    isActive: facility.isActive,
+    createdAt: facility.createdAt,
+  }));
 }
 
-export function updateMockFacility(id, updates) {
-  const facilities = loadMockFacilities();
-  const index = facilities.findIndex((facility) => facility.id === id);
-  if (index === -1) throw new Error("Fasilitas tidak ditemukan.");
-  const mergedUpdates = { ...facilities[index], ...updates };
-  validateFacility(mergedUpdates);
-  ensureUniqueFacilityName(
-    facilities.filter((facility) => facility.id !== id),
-    mergedUpdates.name,
-  );
-  const assignments = loadMockFacilityAssignments().filter(
-    (assignment) => assignment.facilityId === id,
-  );
-  if (
-    assignments.some((assignment) => {
-      const requiredScope =
-        assignment.targetType === "property" ? "Property" : "Room";
-      return mergedUpdates.scope !== "Both" && mergedUpdates.scope !== requiredScope;
-    })
-  ) {
-    throw new Error(
-      "Fasilitas ini ditugaskan pada tingkat yang tidak didukung oleh cakupan yang dipilih.",
-    );
-  }
-
-  const updated = [...facilities];
-  updated[index] = { ...facilities[index], ...updates, id };
-  persistFacilities(updated);
-  return updated[index];
-}
-
-export function deleteMockFacility(id) {
-  if (facilityHasAssignments(id)) {
-    throw new Error(
-      "Fasilitas ini ditugaskan ke properti atau kamar. Nonaktifkan fasilitas, bukan menghapusnya.",
-    );
-  }
-  const facilities = loadMockFacilities();
-  const index = facilities.findIndex((facility) => facility.id === id);
-  if (index === -1) throw new Error("Fasilitas tidak ditemukan.");
-  const [deleted] = facilities.splice(index, 1);
-  persistFacilities(facilities);
-  return deleted;
-}
-
-export function setMockFacilityActive(id, isActive) {
-  return updateMockFacility(id, { isActive });
+export function clearLegacyFacilities() {
+  window.localStorage.removeItem(LEGACY_FACILITIES_KEY);
 }
 
 export function getFacilityUsageCount(facilityId) {
@@ -199,6 +101,9 @@ export function saveTargetFacilityAssignments({
     throw new Error("Properti yang dipilih sudah tidak tersedia.");
   }
 
+  if (!Array.isArray(facilityIds)) {
+    throw new Error("Daftar fasilitas yang dipilih tidak valid.");
+  }
   const normalizedFacilityIds = [...new Set(facilityIds)];
   const rooms = targetType === "room" ? loadMockRooms() : [];
   if (
@@ -208,33 +113,10 @@ export function saveTargetFacilityAssignments({
     throw new Error("Kamar yang dipilih bukan bagian dari properti ini.");
   }
 
-  const facilitiesById = new Map(
-    loadMockFacilities().map((facility) => [facility.id, facility]),
-  );
   const assignments = loadMockFacilityAssignments();
-  const existingTargetFacilityIds = new Set(
-    assignments
-      .filter(
-        (assignment) =>
-          assignment.targetType === targetType &&
-          assignment.propertyId === propertyId &&
-          (targetType !== "room" || assignment.roomId === roomId),
-      )
-      .map((assignment) => assignment.facilityId),
-  );
   for (const facilityId of normalizedFacilityIds) {
-    const facility = facilitiesById.get(facilityId);
-    if (
-      !facility ||
-      (facility.isActive === false && !existingTargetFacilityIds.has(facilityId))
-    ) {
-      throw new Error("Hanya fasilitas aktif yang tersedia yang dapat ditugaskan.");
-    }
-    if (
-      facility.scope !== "Both" &&
-      facility.scope !== (targetType === "property" ? "Property" : "Room")
-    ) {
-      throw new Error("Fasilitas ini tidak dapat ditugaskan ke jenis tujuan tersebut.");
+    if (typeof facilityId !== "string" || facilityId.length === 0) {
+      throw new Error("ID fasilitas yang dipilih tidak valid.");
     }
   }
 
@@ -291,28 +173,6 @@ export function getAssignmentCountForFacilityList(facilityId, assignments) {
   ).length;
 }
 
-function ensureUniqueFacilityName(facilities, name) {
-  const normalized = name?.trim().toLocaleLowerCase();
-  if (!normalized) throw new Error("Nama fasilitas wajib diisi.");
-  if (
-    facilities.some(
-      (facility) => facility.name.trim().toLocaleLowerCase() === normalized,
-    )
-  ) {
-    throw new Error("Fasilitas dengan nama ini sudah ada.");
-  }
-}
-
-function validateFacility(facility) {
-  if (!facility.name?.trim()) throw new Error("Nama fasilitas wajib diisi.");
-  if (!FACILITY_CATEGORIES.includes(facility.category)) {
-    throw new Error("Pilih kategori fasilitas yang valid.");
-  }
-  if (!["Property", "Room", "Both"].includes(facility.scope)) {
-    throw new Error("Pilih tingkat penugasan fasilitas yang valid.");
-  }
-}
-
 function parseArray(rawValue, label) {
   if (!rawValue) return [];
   const value = JSON.parse(rawValue);
@@ -333,11 +193,6 @@ function subscribeToStorage(storageKey, eventName, onChange) {
     window.removeEventListener("storage", handleStorageChange);
     window.removeEventListener(eventName, onChange);
   };
-}
-
-function persistFacilities(facilities) {
-  window.localStorage.setItem(FACILITIES_KEY, JSON.stringify(facilities));
-  window.dispatchEvent(new Event(FACILITY_EVENT));
 }
 
 function persistAssignments(assignments) {

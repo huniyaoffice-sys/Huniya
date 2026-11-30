@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useEffect, useState } from "react";
 import { getPropertyPricing } from "../admin/lib/mock-pricing";
 import { getPropertyHouseRules } from "../admin/lib/mock-house-rules";
+import { getPropertyTypeLabel } from "../../lib/property-types";
 
 const AMENITIES = [
   { label: "Wi-Fi", icon: "wifi" },
@@ -20,7 +21,6 @@ const AMENITIES = [
   { label: "Water Heater", icon: "heater" },
   { label: "Living Room", icon: "living" },
 ];
-
 const ROOM_DETAILS = [
   ["Room type", null],
   ["Room size", null],
@@ -353,7 +353,13 @@ function ShowCard({
   const overviewRows = [
     ["Full address", property.address],
     ["City and district", property.cityDistrict],
-    ["Property type", displayValue(property.propertyType, "Unknown")],
+    [
+      "Property type",
+      getPropertyTypeLabel(
+        property.propertyType,
+        displayValue(property.propertyType, "Unknown"),
+      ),
+    ],
     ["Monthly rental price", `${monthlyPrice} / month`],
     ["Available rooms", displayValue(property.availableRooms, "Unknown")],
   ];

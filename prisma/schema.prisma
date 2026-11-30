@@ -91,11 +91,38 @@ model Property {
   createdAt        DateTime                              @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime                              @default(now()) @map("updated_at") @db.Timestamptz(6)
   images           PropertyImage[]
+  facilities       PropertyFacility[]
 
   @@index([listingStatus], map: "properties_listing_status_idx")
   @@index([city], map: "properties_city_idx")
   @@index([createdAt(sort: Desc)], map: "properties_created_at_idx")
   @@map("properties")
+}
+
+model Facility {
+  id                  String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                String
+  icon                String             @default("properties")
+  description         String             @default("")
+  isActive            Boolean            @default(true) @map("is_active")
+  createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  propertyAssignments PropertyFacility[]
+
+  @@index([isActive], map: "facilities_is_active_idx")
+  @@map("facilities")
+}
+
+model PropertyFacility {
+  propertyId String   @map("property_id") @db.Uuid
+  facilityId String   @map("facility_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "property_facilities_property_id_fkey")
+  facility   Facility @relation(fields: [facilityId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "property_facilities_facility_id_fkey")
+
+  @@id([propertyId, facilityId], map: "property_facilities_pkey")
+  @@index([facilityId], map: "property_facilities_facility_id_idx")
+  @@map("property_facilities")
 }
 
 model PropertyImage {

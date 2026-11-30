@@ -5,6 +5,11 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import AdminIcon from "./admin-icon";
 import PropertyImageManager from "./property-image-manager";
+import { useFacilities } from "../hooks/use-facilities";
+import {
+  PROPERTY_TYPE_LABELS,
+  PROPERTY_TYPES,
+} from "../../../lib/property-types";
 import {
   createPropertyAction,
   updatePropertyAction,
@@ -212,10 +217,18 @@ function getInitialLocation(property) {
   };
 }
 
-function PropertyForm({ property = null }) {
+function PropertyForm({ property = null, facilities = [] }) {
   const isEditing = Boolean(property);
   const router = useRouter();
+  const {
+    facilities: availableFacilities,
+    isLoading: isLoadingFacilities,
+    error: facilitiesError,
+  } = useFacilities(facilities);
   const [values, setValues] = useState(() => getInitialValues(property));
+  const [selectedFacilityIds, setSelectedFacilityIds] = useState(
+    () => property?.facilityIds ?? [],
+  );
   const [baseLocation, setBaseLocation] = useState(() =>
     getInitialLocation(property),
   );
@@ -568,6 +581,7 @@ function PropertyForm({ property = null }) {
       description: values.description.trim(),
       propertyType: values.propertyType || null,
       propertyCategory: values.propertyCategory || null,
+      facilityIds: selectedFacilityIds,
       province: values.province,
       city: values.city,
       district: values.district,
@@ -718,12 +732,8 @@ function PropertyForm({ property = null }) {
             label="Tipe properti"
             name="propertyType"
             onChange={handleChange}
-            options={["Male", "Female", "Mixed"]}
-            optionLabels={{
-              Male: "Khusus pria",
-              Female: "Khusus wanita",
-              Mixed: "Campuran",
-            }}
+            options={PROPERTY_TYPES}
+            optionLabels={PROPERTY_TYPE_LABELS}
             value={values.propertyType}
           />
           <SelectField
@@ -746,6 +756,74 @@ function PropertyForm({ property = null }) {
               value={values.description}
             />
           </label>
+        </FormSection>
+
+        <FormSection
+          description="Pilih fasilitas dan fitur yang tersedia di properti ini."
+          title="Fasilitas & Fitur"
+        >
+          <div className="sm:col-span-2">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] text-[#77756d]">
+                {selectedFacilityIds.length} fasilitas dipilih
+              </p>
+            </div>
+            {facilitiesError ? (
+              <p className="text-xs text-[#94594e]" role="alert">
+                Katalog fasilitas tidak dapat dimuat: {facilitiesError}
+              </p>
+            ) : isLoadingFacilities ? (
+              <p className="text-xs text-[#89877f]" role="status">
+                Memuat fasilitas…
+              </p>
+            ) : availableFacilities.length === 0 ? (
+              <p className="text-xs leading-5 text-[#89877f]">
+                Belum ada fasilitas.{" "}
+                <Link
+                  className="font-medium text-[#806440] underline underline-offset-2"
+                  href="/admin/facilities"
+                >
+                  Tambahkan di katalog fasilitas
+                </Link>
+                .
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {availableFacilities.map((facility) => {
+                  const isSelected = selectedFacilityIds.includes(facility.id);
+                  return (
+                    <button
+                      aria-pressed={isSelected}
+                      className={`inline-flex min-h-9 items-center gap-2 rounded-full border px-3.5 text-xs font-medium transition-colors ${
+                        isSelected
+                          ? "border-[#292923] bg-[#292923] text-white"
+                          : "border-[#dedbd2] bg-white text-[#56554e] hover:bg-[#f7f6f2]"
+                      }`}
+                      disabled={isSaving}
+                      key={facility.id}
+                      onClick={() =>
+                        setSelectedFacilityIds((current) =>
+                          isSelected
+                            ? current.filter((id) => id !== facility.id)
+                            : [...current, facility.id],
+                        )
+                      }
+                      type="button"
+                    >
+                      <AdminIcon
+                        className="h-4 w-4"
+                        name={facility.icon || "properties"}
+                      />
+                      {facility.name}
+                      {isSelected && (
+                        <AdminIcon className="h-3.5 w-3.5" name="check" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </FormSection>
 
         <FormSection
