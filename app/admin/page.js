@@ -233,7 +233,10 @@ async function DashboardData() {
   } catch (error) {
     unstable_rethrow(error);
     errorCode = getSafeErrorCode(error);
-    console.error("Admin dashboard property data failed.", errorCode);
+    console.error("Admin dashboard property data failed.", {
+      code: error?.code,
+      message: error?.message,
+    });
   }
 
   if (errorCode) return <DashboardContent error="unavailable" />;
