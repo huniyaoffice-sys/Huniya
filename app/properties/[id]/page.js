@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import AdminIcon from "../../admin/components/admin-icon";
 import { getPropertyTypeLabel } from "../../../lib/property-types";
 import { getPublishedPropertyDetailsById } from "../../../lib/repositories/public-property-search";
+import { buildWhatsAppUrl } from "../../../lib/whatsapp";
 
 function formatPrice(value) {
   if (value == null) return "Harga belum tersedia";
@@ -43,9 +44,14 @@ async function PropertyDetails({ params, searchParams }) {
     [property.subdistrict, property.district, property.city]
       .filter(Boolean)
       .join(", ");
+  const whatsAppUrl = buildWhatsAppUrl(property);
 
   return (
-    <main className="min-h-screen bg-[#f7f6f2] px-4 py-8 text-stone-900 sm:px-8">
+    <main
+      className={`min-h-screen bg-[#f7f6f2] px-4 py-8 text-stone-900 sm:px-8 ${
+        whatsAppUrl ? "pb-28 sm:pb-8" : ""
+      }`}
+    >
       <div className="mx-auto max-w-3xl">
         <Link
           className="text-sm text-stone-600 underline underline-offset-4"
@@ -132,6 +138,19 @@ async function PropertyDetails({ params, searchParams }) {
             )}
           </div>
         </article>
+        {whatsAppUrl && (
+          <div className="fixed inset-x-0 bottom-0 z-40 border-t border-stone-200 bg-white/95 p-4 shadow-lg backdrop-blur sm:static sm:mt-6 sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:backdrop-blur-none">
+            <a
+              className="mx-auto inline-flex min-h-12 w-full max-w-3xl items-center justify-center gap-2 rounded-full bg-[#25D366] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#20bc5b] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#128c43] sm:mx-0 sm:w-fit"
+              href={whatsAppUrl}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              <AdminIcon className="h-5 w-5" name="whatsapp" />
+              Hubungi via WhatsApp
+            </a>
+          </div>
+        )}
       </div>
     </main>
   );

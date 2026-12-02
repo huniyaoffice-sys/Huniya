@@ -11,6 +11,7 @@ import {
 } from "react";
 import AdminIcon from "../admin/components/admin-icon";
 import { getPropertyTypeLabel } from "../../lib/property-types";
+import { buildWhatsAppUrl } from "../../lib/whatsapp";
 
 const CONTACTED_KEY_PREFIX = "huniya-search-contacted:";
 const SEARCH_SCROLL_KEY = "huniya-home-search-scroll";
@@ -156,7 +157,25 @@ function SearchResultCard({
   );
 
   function handleContactViaWhatsApp(targetProperty) {
-    // TODO: Open WhatsApp using the owner's number when that integration is added.
+    const url = buildWhatsAppUrl(targetProperty);
+    if (!url) {
+      showToast("Nomor WhatsApp pemilik belum tersedia");
+      return false;
+    }
+
+    let openedWindow;
+    try {
+      openedWindow = window.open(url, "_blank", "noopener,noreferrer");
+    } catch {
+      showToast("WhatsApp tidak dapat dibuka");
+      return false;
+    }
+
+    if (!openedWindow) {
+      showToast("WhatsApp tidak dapat dibuka");
+      return false;
+    }
+
     try {
       window.localStorage.setItem(
         `${CONTACTED_KEY_PREFIX}${targetProperty.id}`,
@@ -166,7 +185,11 @@ function SearchResultCard({
 
     setIsContactedInMemory(true);
     window.dispatchEvent(new Event(CONTACTED_EVENT));
-    setToastMessage("Fitur WhatsApp segera hadir");
+    return true;
+  }
+
+  function showToast(message) {
+    setToastMessage(message);
     window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(
       () => setToastMessage(""),
@@ -251,8 +274,6 @@ function SearchResultCard({
 
     if (shouldContact) {
       handleContactViaWhatsApp(property);
-      window.requestAnimationFrame(() => updateOffset(0));
-      return;
     }
     updateOffset(0);
   }
