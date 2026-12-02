@@ -1,36 +1,44 @@
-import React from 'react'
-import Navbar from '../component/navbar/nav'
-import Filter from "../component/Filter/filter"
+import { Suspense } from "react";
+import Image from "next/image";
+import HomeSearch from "./home-search";
 
-function page() {
-return (
-    <div className="flex h-screen min-h-0 w-full flex-col overflow-hidden text-black relative">
-    
-    <img src="/bg.png" className="absolute z-0 w-full"/>
-    <div className="absolute z-10 inset-0 text-white pt-10">
-    
-            <div className="grid font-display justify-center text-center">
-                <h1 className="flex shrink-0 text-5xl font-display justify-center">
-            HUNIYA
-        </h1>
-        <div className='pt-10'>
-        <p className="text-2xl">
-            Find Your Home
-        </p>
-        <p className="text-2xl">
-            A place that feels like home.
-        </p>
-        </div>
-
-        </div>
-
-        <Filter/>
-
-
-    </div>
-
-    </div>
-)
+async function HomeSearchPage({ searchParams }) {
+  const initialParams = (await searchParams) ?? {};
+  return <HomeSearch initialParams={initialParams} />;
 }
 
-export default page
+function HomeLoading() {
+  return (
+    <main className="relative h-screen w-full overflow-hidden">
+      <Image
+        alt=""
+        aria-hidden="true"
+        className="object-cover"
+        fill
+        priority
+        sizes="100vw"
+        src="/bg.png"
+      />
+      <div className="absolute inset-0 z-10 pt-10 text-center text-white">
+        <h1 className="text-5xl font-display">HUNIYA</h1>
+        <div className="pt-10">
+          <p className="text-2xl">Find Your Home</p>
+          <p className="text-2xl">A place that feels like home.</p>
+        </div>
+        <div
+          aria-label="Memuat pencarian"
+          className="mx-auto mt-8 h-28 w-full max-w-sm animate-pulse rounded-xl bg-white/20"
+          role="status"
+        />
+      </div>
+    </main>
+  );
+}
+
+export default function HomePage({ searchParams }) {
+  return (
+    <Suspense fallback={<HomeLoading />}>
+      <HomeSearchPage searchParams={searchParams} />
+    </Suspense>
+  );
+}

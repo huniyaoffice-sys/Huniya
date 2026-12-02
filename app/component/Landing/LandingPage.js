@@ -1,60 +1,88 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import gsap from "gsap";
 
 function Page() {
   const router = useRouter();
+  const animationRef = useRef(null);
+  const groupRef = useRef(null);
   const titleRef = useRef(null);
   const taglineRef = useRef(null);
+  const introTimelineRef = useRef(null);
+  const isIntroReadyRef = useRef(false);
   const isNavigatingRef = useRef(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const group = groupRef.current;
     const title = titleRef.current;
     const tagline = taglineRef.current;
-    if (!title || !tagline) return;
-
-    const shiftLeft = Math.min(window.innerWidth * 0.25, 220);
-    const taglineX = title.getBoundingClientRect().width / 2 - shiftLeft + 20;
-    let timeline;
+    if (!group || !title || !tagline) return;
 
     const playIntro = () => {
-      timeline?.kill();
-      gsap.set(title, { x: 0 });
-      gsap.set(tagline, {
-        x: taglineX - 25,
-        opacity: 1,
-        clipPath: "inset(0 100% 0 0)",
-      });
+      const context = animationRef.current;
+      if (!context) return;
 
-      timeline = gsap.timeline();
-      timeline.to(title, {
-        x: -shiftLeft,
-        duration: 0.9,
-        ease: "power3.inOut",
-      });
-      timeline.to(tagline, {
-        x: taglineX,
-        clipPath: "inset(0 0% 0 0)",
-        duration: 0.7,
-        ease: "power2.out",
+      introTimelineRef.current?.kill();
+      context.add(() => {
+        const titleWidth = title.getBoundingClientRect().width;
+        const groupWidth = group.getBoundingClientRect().width;
+        const startX = -titleWidth / 2;
+        const endX = -groupWidth / 2;
+
+        gsap.set(tagline, {
+          x: -25,
+          opacity: 1,
+          clipPath: "inset(0 100% 0 0)",
+        });
+        gsap.set(group, { x: startX, visibility: "visible" });
+
+        introTimelineRef.current = gsap.timeline();
+        introTimelineRef.current.to(group, {
+          x: endX,
+          duration: 0.9,
+          ease: "power3.inOut",
+        });
+        introTimelineRef.current.to(tagline, {
+          x: 0,
+          clipPath: "inset(0 0% 0 0)",
+          duration: 0.7,
+          ease: "power2.out",
+        });
       });
     };
+
+    const context = gsap.context(() => {}, group);
+    animationRef.current = context;
+    let isDisposed = false;
 
     const handlePageShow = (event) => {
       if (!event.persisted) return;
       isNavigatingRef.current = false;
-      playIntro();
+      isIntroReadyRef.current = false;
+      document.fonts.ready.then(() => {
+        if (isDisposed) return;
+        isIntroReadyRef.current = true;
+        playIntro();
+      });
     };
 
-    playIntro();
+    document.fonts.ready.then(() => {
+      if (isDisposed) return;
+      isIntroReadyRef.current = true;
+      playIntro();
+    });
     window.addEventListener("pageshow", handlePageShow);
 
     return () => {
+      isDisposed = true;
       window.removeEventListener("pageshow", handlePageShow);
-      timeline?.kill();
-      gsap.set([title, tagline], { clearProps: "transform,opacity,clip-path" });
+      introTimelineRef.current?.kill();
+      introTimelineRef.current = null;
+      isIntroReadyRef.current = false;
+      context.revert();
+      if (animationRef.current === context) animationRef.current = null;
     };
   }, []);
 
@@ -62,40 +90,46 @@ function Page() {
     if (isNavigatingRef.current) return;
     isNavigatingRef.current = true;
 
+    const group = groupRef.current;
     const title = titleRef.current;
     const tagline = taglineRef.current;
-    if (!title || !tagline) {
+    const context = animationRef.current;
+    if (!group || !title || !tagline || !context || !isIntroReadyRef.current) {
       router.push("/login");
       return;
     }
 
-    gsap.killTweensOf([title, tagline]);
-    const titleRect = title.getBoundingClientRect();
-    const centerShift =
-      window.innerWidth / 2 - (titleRect.left + titleRect.width / 2);
-    const titleX = Number(gsap.getProperty(title, "x")) + centerShift;
+    introTimelineRef.current?.kill();
+    introTimelineRef.current = null;
+    context.add(() => {
+      gsap.killTweensOf([group, title, tagline]);
+      const titleRect = title.getBoundingClientRect();
+      const centerShift =
+        window.innerWidth / 2 - (titleRect.left + titleRect.width / 2);
+      const titleX = Number(gsap.getProperty(title, "x")) + centerShift;
 
-    gsap
-      .timeline({ onComplete: () => router.push("/login") })
-      .to(
-        tagline,
-        {
-          opacity: 0,
-          clipPath: "inset(0 100% 0 0)",
-          duration: 0.45,
-          ease: "power2.in",
-        },
-        0,
-      )
-      .to(
-        title,
-        {
-          x: titleX,
-          duration: 0.65,
-          ease: "power3.inOut",
-        },
-        0,
-      );
+      gsap
+        .timeline({ onComplete: () => router.push("/login") })
+        .to(
+          tagline,
+          {
+            opacity: 0,
+            clipPath: "inset(0 100% 0 0)",
+            duration: 0.45,
+            ease: "power2.in",
+          },
+          0,
+        )
+        .to(
+          title,
+          {
+            x: titleX,
+            duration: 0.65,
+            ease: "power3.inOut",
+          },
+          0,
+        );
+    });
   };
 
   return (
@@ -107,27 +141,34 @@ function Page() {
       />
 
       <div className="absolute inset-0 z-10 text-white">
-        <h1
-          className="absolute left-60 top-1/2 -translate-x-1/2 -translate-y-1/2 text-5xl font-display sm:text-6xl"
-          ref={titleRef}
-        >
-          HUNIYA
-        </h1>
-        <h2
-          className="absolute left-65 top-1/2 w-36 -translate-y-1/2 text-xl font-display sm:w-45 sm:text-2xl"
-          ref={taglineRef}
-        >
-          Your Dream Home Starts Here
-        </h2>
+        <div className="absolute left-1/2 top-1/2 -translate-y-1/2">
+          <div
+            className="invisible flex w-max items-center gap-[clamp(24px,4vw,64px)]"
+            ref={groupRef}
+          >
+            <h1
+              className="min-w-max shrink-0 text-5xl font-display sm:text-6xl"
+              ref={titleRef}
+            >
+              HUNIYA
+            </h1>
+            <h2
+              className="w-[clamp(7rem,35vw,11.25rem)] shrink-0 text-xl font-display sm:w-45 sm:text-2xl"
+              ref={taglineRef}
+            >
+              Your Dream Home Starts Here
+            </h2>
+          </div>
+        </div>
       </div>
       <div className="absolute bottom-25 left-1/2 transform -translate-x-1/2 z-10">
-      <button
-        className="flex h-15 w-80 items-center justify-center rounded-[50px] bg-white text-2xl text-black font-crimson-text"
-        onClick={handleContinue}
-        type="button"
-      >
-        Continue
-      </button>
+        <button
+          className="flex h-15 w-80 items-center justify-center rounded-[50px] bg-white text-2xl text-black font-crimson-text"
+          onClick={handleContinue}
+          type="button"
+        >
+          Continue
+        </button>
       </div>
     </div>
   );

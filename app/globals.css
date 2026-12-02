@@ -111,3 +111,25 @@ body {
   outline: 2px solid #111;
   outline-offset: 6px;
 }
+
+@keyframes search-card-peek {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+
+  30%,
+  60% {
+    transform: translateX(56px);
+  }
+}
+
+.search-card-peek {
+  animation: search-card-peek 840ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search-card-peek {
+    animation: none;
+  }
+}
