@@ -20,8 +20,15 @@ const MAX_RADIUS_KM = 20;
 const MIN_PRICE = 0;
 const MAX_PRICE = 10_000_000;
 const COMPACT_HEADER_HEIGHT = 72;
+const LOCATION_SERVICE_ERROR =
+  "Layanan lokasi sedang bermasalah. Coba lagi sebentar.";
 const HERO_DURATION = 0.7;
 const SEARCH_SCROLL_KEY = "huniya-home-search-scroll";
+const FILTER_BREAKPOINT_PX = 640;
+const FILTER_MOBILE_QUERY = `(max-width: ${FILTER_BREAKPOINT_PX - 1}px)`;
+const FILTER_DESKTOP_QUERY = `(min-width: ${FILTER_BREAKPOINT_PX}px)`;
+const FILTER_VIEWPORT_MARGIN = 12;
+const FILTER_PANEL_WIDTH = 416;
 
 function getParam(parameters, key) {
   if (parameters && typeof parameters.get === "function") {
@@ -185,6 +192,7 @@ export default function HomeSearch({ initialParams }) {
     status: "idle",
     suggestions: [],
   });
+  const [geocodingAttempt, setGeocodingAttempt] = useState(0);
   const [isLocationEditing, setIsLocationEditing] = useState(
     Boolean(initialSearch.locationQuery && !initialSearch.search),
   );
@@ -348,6 +356,7 @@ export default function HomeSearch({ initialParams }) {
       try {
         const response = await fetch("/api/public/geocode", {
           method: "POST",
+          cache: "no-store",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ q: query }),
           signal: controller.signal,
@@ -356,10 +365,19 @@ export default function HomeSearch({ initialParams }) {
         if (controller.signal.aborted) return;
 
         if (!response.ok) {
-          setGeocoding({ query, status: "error", suggestions: [] });
+          const isServiceFailure =
+            response.status === 429 ||
+            (response.status >= 500 && response.status < 600);
+          setGeocoding({
+            query,
+            status: isServiceFailure ? "service-error" : "error",
+            suggestions: [],
+          });
           setLocationError(
-            result?.error ||
-              "Pencarian lokasi tidak dapat dilakukan. Silakan coba lagi.",
+            isServiceFailure
+              ? ""
+              : result?.error ||
+                  "Pencarian lokasi tidak dapat dilakukan. Silakan coba lagi.",
           );
           return;
         }
@@ -367,20 +385,19 @@ export default function HomeSearch({ initialParams }) {
         const suggestions = Array.isArray(result?.suggestions)
           ? result.suggestions
           : [];
-        setGeocoding({ query, status: "success", suggestions });
         if (suggestions.length === 0) {
+          setGeocoding({ query, status: "empty", suggestions: [] });
           setLocationError(
             "Lokasi tidak ditemukan. Coba alamat yang lebih lengkap.",
           );
         } else {
+          setGeocoding({ query, status: "success", suggestions });
           setLocationError("");
         }
       } catch (error) {
         if (controller.signal.aborted || error?.name === "AbortError") return;
-        setGeocoding({ query, status: "error", suggestions: [] });
-        setLocationError(
-          "Pencarian lokasi tidak dapat dilakukan. Silakan coba lagi.",
-        );
+        setGeocoding({ query, status: "service-error", suggestions: [] });
+        setLocationError("");
       }
     }, 400);
 
@@ -388,7 +405,7 @@ export default function HomeSearch({ initialParams }) {
       window.clearTimeout(timeoutId);
       controller.abort();
     };
-  }, [isLocationEditing, locationQuery]);
+  }, [geocodingAttempt, isLocationEditing, locationQuery]);
 
   useGSAP(
     (context, contextSafe) => {
@@ -651,143 +668,246 @@ export default function HomeSearch({ initialParams }) {
       const wasOpen = filterWasOpenRef.current;
       filterWasOpenRef.current = isFilterOpen;
       const matchMedia = gsap.matchMedia();
+      const clearPanelPosition = () => {
+        gsap.set(panel, {
+          clearProps:
+            "left,right,top,bottom,width,maxHeight,x,y,scale,transform",
+        });
+      };
+      const updatePanelPosition = () => {
+        clearPanelPosition();
+        if (!window.matchMedia(FILTER_DESKTOP_QUERY).matches) return;
+
+        const trigger =
+          viewState === "results"
+            ? filterButtonRef.current
+            : heroFilterButtonRef.current;
+        const triggerRect = trigger?.getBoundingClientRect();
+        const viewportWidth = window.innerWidth;
+        const viewportHeight = window.innerHeight;
+        const panelWidth = Math.min(
+          FILTER_PANEL_WIDTH,
+          viewportWidth - FILTER_VIEWPORT_MARGIN * 2,
+        );
+        const maxNaturalHeight = Math.max(
+          1,
+          viewportHeight - FILTER_VIEWPORT_MARGIN * 2,
+        );
+        const naturalHeight = Math.min(
+          panel.scrollHeight || maxNaturalHeight,
+          maxNaturalHeight,
+        );
+        const preferredTop = triggerRect
+          ? triggerRect.bottom + 8
+          : FILTER_VIEWPORT_MARGIN;
+        const availableBelow = Math.max(
+          1,
+          viewportHeight -
+            preferredTop -
+            FILTER_VIEWPORT_MARGIN,
+        );
+        const availableAbove = triggerRect
+          ? Math.max(
+              0,
+              triggerRect.top -
+                8 -
+                FILTER_VIEWPORT_MARGIN,
+            )
+          : 0;
+        const openAbove =
+          Boolean(triggerRect) &&
+          availableBelow < Math.min(naturalHeight, 320) &&
+          availableAbove > availableBelow;
+        const panelHeight = openAbove
+          ? Math.min(naturalHeight, availableAbove)
+          : Math.min(naturalHeight, availableBelow);
+        const top = openAbove
+          ? triggerRect.top - 8 - panelHeight
+          : preferredTop;
+        const maxLeft = Math.max(
+          FILTER_VIEWPORT_MARGIN,
+          viewportWidth - panelWidth - FILTER_VIEWPORT_MARGIN,
+        );
+        const preferredLeft = triggerRect
+          ? triggerRect.right - panelWidth
+          : maxLeft;
+        const left = Math.max(
+          FILTER_VIEWPORT_MARGIN,
+          Math.min(preferredLeft, maxLeft),
+        );
+
+        gsap.set(panel, {
+          left,
+          top,
+          width: panelWidth,
+          maxHeight: panelHeight,
+        });
+      };
+      const handleViewportResize = () => {
+        if (!isFilterOpen) return;
+
+        filterTimelineRef.current?.kill();
+        filterTimelineRef.current = null;
+        gsap.set(panel, {
+          display: "block",
+          height: "auto",
+          autoAlpha: 1,
+          scale: 1,
+          y: 0,
+        });
+        updatePanelPosition();
+        const isMobile = window.matchMedia(FILTER_MOBILE_QUERY).matches;
+        gsap.set(backdrop, {
+          display: isMobile ? "block" : "none",
+          autoAlpha: isMobile ? 1 : 0,
+        });
+      };
+      window.addEventListener("resize", handleViewportResize);
+
       matchMedia.add(
-          {
-            mobile: "(max-width: 639px)",
-          desktop: "(min-width: 640px)",
-            reducedMotion: "(prefers-reduced-motion: reduce)",
-          },
-          ({ conditions }) => {
-            filterTimelineRef.current?.kill();
-            if (!isFilterOpen && !wasOpen) {
-              gsap.set(panel, {
-                display: "none",
-                height: "auto",
-                autoAlpha: 0,
-                scale: 1,
-                y: 0,
-              });
-              gsap.set(backdrop, { display: "none", autoAlpha: 0 });
-              return;
-            }
+        {
+          mobile: FILTER_MOBILE_QUERY,
+          desktop: FILTER_DESKTOP_QUERY,
+          reducedMotion: "(prefers-reduced-motion: reduce)",
+        },
+        ({ conditions }) => {
+          filterTimelineRef.current?.kill();
+          filterTimelineRef.current = null;
 
-            gsap.set(panel, { display: "block", height: "auto", scale: 1 });
-            if (isFilterOpen) {
-              if (conditions.reducedMotion) {
-                gsap.set(panel, {
-                  height: "auto",
-                  autoAlpha: 1,
-                  scale: 1,
-                  y: 0,
-                });
-                gsap.set(backdrop, {
-                  display: conditions.mobile ? "block" : "none",
-                  autoAlpha: conditions.mobile ? 1 : 0,
-                });
-                return;
-              }
-
-              filterTimelineRef.current = gsap.timeline();
-              if (conditions.mobile) {
-                gsap.set(backdrop, { display: "block" });
-                filterTimelineRef.current
-                  .fromTo(
-                    backdrop,
-                    { autoAlpha: 0 },
-                    { autoAlpha: 1, duration: 0.25, ease: "power2.out" },
-                  )
-                  .fromTo(
-                    panel,
-                    { y: "100%", autoAlpha: 0 },
-                    {
-                      y: 0,
-                      autoAlpha: 1,
-                      scale: 1,
-                      duration: 0.4,
-                      ease: "power3.out",
-                    },
-                    0,
-                  );
-              } else {
-                filterTimelineRef.current.fromTo(
-                  panel,
-                  { autoAlpha: 0, scale: 0.96, y: -8 },
-                  {
-                    autoAlpha: 1,
-                    scale: 1,
-                    y: 0,
-                    duration: 0.28,
-                    ease: "power2.out",
-                  },
-                );
-              }
-              return;
-            }
-
-            if (conditions.reducedMotion) {
-              gsap.set(panel, {
-                display: "none",
-                height: "auto",
-                autoAlpha: 0,
-                scale: 1,
-                y: 0,
-              });
-              gsap.set(backdrop, { display: "none", autoAlpha: 0 });
-              return;
-            }
-
+          if (!isFilterOpen && !wasOpen) {
             gsap.set(panel, {
-              display: "block",
+              display: "none",
               height: "auto",
-              autoAlpha: 1,
+              autoAlpha: 0,
               scale: 1,
               y: 0,
             });
-            filterTimelineRef.current = gsap.timeline({
-              onComplete: () => {
-                gsap.set(panel, {
-                  display: "none",
-                  height: "auto",
-                  autoAlpha: 0,
-                  scale: 1,
-                  y: 0,
-                });
-                gsap.set(backdrop, { display: "none", autoAlpha: 0 });
-              },
-            });
+            gsap.set(backdrop, { display: "none", autoAlpha: 0 });
+            clearPanelPosition();
+            return;
+          }
+
+          gsap.set(panel, { display: "block", height: "auto", scale: 1 });
+          updatePanelPosition();
+
+          if (isFilterOpen) {
+            if (conditions.reducedMotion) {
+              gsap.set(panel, {
+                height: "auto",
+                autoAlpha: 1,
+                scale: 1,
+                y: 0,
+              });
+              gsap.set(backdrop, {
+                display: conditions.mobile ? "block" : "none",
+                autoAlpha: conditions.mobile ? 1 : 0,
+              });
+              return;
+            }
+
+            filterTimelineRef.current = gsap.timeline();
             if (conditions.mobile) {
-              gsap.set(backdrop, { display: "block", autoAlpha: 1 });
+              gsap.set(backdrop, { display: "block" });
               filterTimelineRef.current
-                .to(backdrop, {
-                  autoAlpha: 0,
-                  duration: 0.2,
-                  ease: "power2.in",
-                })
-                .to(
+                .fromTo(
+                  backdrop,
+                  { autoAlpha: 0 },
+                  { autoAlpha: 1, duration: 0.25, ease: "power2.out" },
+                )
+                .fromTo(
                   panel,
+                  { y: "100%", autoAlpha: 0 },
                   {
-                    y: "100%",
-                    autoAlpha: 0,
-                    duration: 0.35,
-                    ease: "power2.in",
+                    y: 0,
+                    autoAlpha: 1,
+                    scale: 1,
+                    duration: 0.4,
+                    ease: "power3.out",
                   },
                   0,
                 );
             } else {
-              filterTimelineRef.current.to(panel, {
-                autoAlpha: 0,
-                scale: 0.96,
-                y: -8,
-                duration: 0.22,
-                ease: "power2.in",
-              });
+              filterTimelineRef.current.fromTo(
+                panel,
+                { autoAlpha: 0, scale: 0.96, y: -8 },
+                {
+                  autoAlpha: 1,
+                  scale: 1,
+                  y: 0,
+                  duration: 0.28,
+                  ease: "power2.out",
+                },
+              );
             }
-          },
-        );
+            return;
+          }
+
+          if (conditions.reducedMotion) {
+            gsap.set(panel, {
+              display: "none",
+              height: "auto",
+              autoAlpha: 0,
+              scale: 1,
+              y: 0,
+            });
+            gsap.set(backdrop, { display: "none", autoAlpha: 0 });
+            clearPanelPosition();
+            return;
+          }
+
+          gsap.set(panel, {
+            display: "block",
+            height: "auto",
+            autoAlpha: 1,
+            scale: 1,
+            y: 0,
+          });
+          filterTimelineRef.current = gsap.timeline({
+            onComplete: () => {
+              gsap.set(panel, {
+                display: "none",
+                height: "auto",
+                autoAlpha: 0,
+                scale: 1,
+                y: 0,
+              });
+              gsap.set(backdrop, { display: "none", autoAlpha: 0 });
+              clearPanelPosition();
+            },
+          });
+          if (conditions.mobile) {
+            gsap.set(backdrop, { display: "block", autoAlpha: 1 });
+            filterTimelineRef.current
+              .to(backdrop, {
+                autoAlpha: 0,
+                duration: 0.2,
+                ease: "power2.in",
+              })
+              .to(
+                panel,
+                {
+                  y: "100%",
+                  autoAlpha: 0,
+                  duration: 0.35,
+                  ease: "power2.in",
+                },
+                0,
+              );
+          } else {
+            filterTimelineRef.current.to(panel, {
+              autoAlpha: 0,
+              scale: 0.96,
+              y: -8,
+              duration: 0.22,
+              ease: "power2.in",
+            });
+          }
+        },
+      );
 
       return () => {
         filterTimelineRef.current?.kill();
-        matchMedia.revert();
+        window.removeEventListener("resize", handleViewportResize);
       };
     },
     {
@@ -796,6 +916,39 @@ export default function HomeSearch({ initialParams }) {
       revertOnUpdate: true,
     },
   );
+
+  useLayoutEffect(() => {
+    if (!isFilterOpen) return;
+
+    const body = document.body;
+    const documentElement = document.documentElement;
+    const scrollY = window.scrollY;
+    const previousBodyStyles = {
+      overflow: body.style.overflow,
+      overscrollBehavior: body.style.overscrollBehavior,
+      position: body.style.position,
+      top: body.style.top,
+      left: body.style.left,
+      right: body.style.right,
+      width: body.style.width,
+    };
+    const previousRootOverscroll = documentElement.style.overscrollBehavior;
+
+    body.style.overflow = "hidden";
+    body.style.overscrollBehavior = "none";
+    body.style.position = "fixed";
+    body.style.top = `-${scrollY}px`;
+    body.style.left = "0";
+    body.style.right = "0";
+    body.style.width = "100%";
+    documentElement.style.overscrollBehavior = "none";
+
+    return () => {
+      Object.assign(body.style, previousBodyStyles);
+      documentElement.style.overscrollBehavior = previousRootOverscroll;
+      window.scrollTo(0, scrollY);
+    };
+  }, [isFilterOpen]);
 
   useEffect(() => {
     if (isFilterOpen) {
@@ -917,11 +1070,28 @@ export default function HomeSearch({ initialParams }) {
     startSearch(search);
   }
 
+  function retryLocationGeocoding() {
+    setLocationError("");
+    setIsLocationEditing(true);
+    setGeocodingAttempt((attempt) => attempt + 1);
+  }
+
   function handleAddressSearch(event) {
     event.preventDefault();
     const address = locationQuery.trim().replace(/\s+/g, " ");
     if (address.length < 5) {
       setLocationError("Masukkan alamat atau nama tempat minimal 5 karakter.");
+      return;
+    }
+
+    const hasCurrentQuery = geocoding.query === address;
+    if (hasCurrentQuery && geocoding.status === "service-error") return;
+    if (hasCurrentQuery && geocoding.status === "loading") {
+      setLocationError("Tunggu saran lokasi muncul, lalu pilih lokasi yang sesuai.");
+      return;
+    }
+    if (hasCurrentQuery && geocoding.status === "empty") {
+      setLocationError("Lokasi tidak ditemukan. Coba alamat yang lebih lengkap.");
       return;
     }
 
@@ -1020,6 +1190,21 @@ export default function HomeSearch({ initialParams }) {
       activeCompactOptionIndex > 0 ? activeCompactOptionIndex - 1 : 0;
     if (suggestions[suggestionIndex]) {
       selectSuggestion(suggestions[suggestionIndex]);
+    } else if (
+      geocoding.query === normalizedQuery &&
+      geocoding.status === "service-error"
+    ) {
+      setLocationError("");
+    } else if (
+      geocoding.query === normalizedQuery &&
+      geocoding.status === "loading"
+    ) {
+      setLocationError("Tunggu saran lokasi muncul, lalu pilih lokasi yang sesuai.");
+    } else if (
+      geocoding.query === normalizedQuery &&
+      geocoding.status === "empty"
+    ) {
+      setLocationError("Lokasi tidak ditemukan. Coba alamat yang lebih lengkap.");
     } else {
       setLocationError("Pilih lokasi dari daftar.");
     }
@@ -1087,9 +1272,9 @@ export default function HomeSearch({ initialParams }) {
 
   function renderLocationEditor(id) {
     const normalizedQuery = locationQuery.trim().replace(/\s+/g, " ");
+    const hasCurrentQuery = geocoding.query === normalizedQuery;
     const suggestionsVisible =
-      geocoding.query === normalizedQuery &&
-      geocoding.suggestions.length > 0;
+      hasCurrentQuery && geocoding.suggestions.length > 0;
 
     return (
       <div onBlur={handleLocationBlur}>
@@ -1106,11 +1291,28 @@ export default function HomeSearch({ initialParams }) {
           value={locationQuery}
         />
         {isLocationEditing &&
-          geocoding.query === normalizedQuery &&
+          hasCurrentQuery &&
           geocoding.status === "loading" && (
             <p className="mt-3 text-center text-sm text-white" role="status">
               Mencari lokasi…
             </p>
+          )}
+        {isLocationEditing &&
+          hasCurrentQuery &&
+          geocoding.status === "service-error" && (
+            <div
+              className="mt-3 flex flex-col items-center gap-2 text-sm text-white"
+              role="alert"
+            >
+              <p>{LOCATION_SERVICE_ERROR}</p>
+              <button
+                className="min-h-11 rounded-lg border border-white/60 px-4 font-medium hover:bg-white/10"
+                onClick={retryLocationGeocoding}
+                type="button"
+              >
+                Coba lagi
+              </button>
+            </div>
           )}
         {suggestionsVisible && (
           <ul aria-label="Saran lokasi" className="mt-3 grid gap-2">
@@ -1147,11 +1349,6 @@ export default function HomeSearch({ initialParams }) {
     activeCompactOptionIndex < 0
       ? undefined
       : `compact-location-option-${activeCompactOptionIndex}`;
-  const filterPanelPosition =
-    viewState === "results"
-      ? "fixed inset-x-0 bottom-0 z-[70] max-h-[85dvh] sm:inset-x-auto sm:top-20 sm:right-[max(calc((100vw_-_64rem)/2_+_1.5rem),1.5rem)] sm:bottom-auto sm:w-[min(26rem,calc(100vw-3rem))] sm:max-h-[calc(100dvh-6rem)]"
-      : "absolute left-1/2 top-[58%] z-30 w-[min(34rem,calc(100vw-2rem))] -translate-x-1/2";
-
   return (
     <main
       className="relative min-h-screen bg-[#f7f6f2] text-stone-900"
@@ -1306,26 +1503,51 @@ export default function HomeSearch({ initialParams }) {
                   )}
                 </div>
                 {isCompactLocationFocused && (
-                  <div
-                    aria-label="Saran lokasi"
-                    className="absolute left-0 right-0 top-full z-[60] mt-1 max-h-64 overflow-y-auto rounded-xl border border-stone-200 bg-white p-1.5 text-stone-900 shadow-lg"
-                    id="compact-location-suggestions"
-                    role="listbox"
-                  >
-                    <button
-                      aria-selected={activeCompactOptionIndex === 0}
-                      className={`w-full rounded-lg px-3 py-2.5 text-left text-sm font-medium ${
-                        activeCompactOptionIndex === 0
-                          ? "bg-stone-100"
-                          : "hover:bg-stone-50"
-                      }`}
-                      id="compact-location-option-0"
-                      onClick={handleNearbySearch}
-                      role="option"
-                      type="button"
+                  <div className="absolute left-0 right-0 top-full z-[60] mt-1 max-h-64 overflow-y-auto rounded-xl border border-stone-200 bg-white p-1.5 text-stone-900 shadow-lg">
+                    <div
+                      aria-label="Saran lokasi"
+                      id="compact-location-suggestions"
+                      role="listbox"
                     >
-                      {isLocating ? "Mencari lokasi..." : "Gunakan lokasi saya"}
-                    </button>
+                      <button
+                        aria-selected={activeCompactOptionIndex === 0}
+                        className={`w-full rounded-lg px-3 py-2.5 text-left text-sm font-medium ${
+                          activeCompactOptionIndex === 0
+                            ? "bg-stone-100"
+                            : "hover:bg-stone-50"
+                        }`}
+                        id="compact-location-option-0"
+                        onClick={handleNearbySearch}
+                        role="option"
+                        type="button"
+                      >
+                        {isLocating
+                          ? "Mencari lokasi..."
+                          : "Gunakan lokasi saya"}
+                      </button>
+                      {compactSuggestions.map((suggestion, index) => {
+                        const optionIndex = index + 1;
+                        return (
+                          <button
+                            aria-selected={
+                              activeCompactOptionIndex === optionIndex
+                            }
+                            className={`block w-full rounded-lg px-3 py-2.5 text-left text-sm ${
+                              activeCompactOptionIndex === optionIndex
+                                ? "bg-stone-100"
+                                : "hover:bg-stone-50"
+                            }`}
+                            id={`compact-location-option-${optionIndex}`}
+                            key={`${suggestion.latitude},${suggestion.longitude}`}
+                            onClick={() => selectSuggestion(suggestion)}
+                            role="option"
+                            type="button"
+                          >
+                            {suggestion.formatted}
+                          </button>
+                        );
+                      })}
+                    </div>
                     {isLocationEditing &&
                       geocoding.query === normalizedLocationQuery &&
                       geocoding.status === "loading" && (
@@ -1336,28 +1558,23 @@ export default function HomeSearch({ initialParams }) {
                           Mencari lokasi…
                         </p>
                       )}
-                    {compactSuggestions.map((suggestion, index) => {
-                      const optionIndex = index + 1;
-                      return (
-                        <button
-                          aria-selected={
-                            activeCompactOptionIndex === optionIndex
-                          }
-                          className={`block w-full rounded-lg px-3 py-2.5 text-left text-sm ${
-                            activeCompactOptionIndex === optionIndex
-                              ? "bg-stone-100"
-                              : "hover:bg-stone-50"
-                          }`}
-                          id={`compact-location-option-${optionIndex}`}
-                          key={`${suggestion.latitude},${suggestion.longitude}`}
-                          onClick={() => selectSuggestion(suggestion)}
-                          role="option"
-                          type="button"
+                    {isLocationEditing &&
+                      geocoding.query === normalizedLocationQuery &&
+                      geocoding.status === "service-error" && (
+                        <div
+                          className="flex flex-col items-start gap-2 px-3 py-2 text-sm text-rose-700"
+                          role="alert"
                         >
-                          {suggestion.formatted}
-                        </button>
-                      );
-                    })}
+                          <p>{LOCATION_SERVICE_ERROR}</p>
+                          <button
+                            className="min-h-11 rounded-lg border border-stone-300 px-3 font-medium text-stone-800 hover:bg-stone-50"
+                            onClick={retryLocationGeocoding}
+                            type="button"
+                          >
+                            Coba lagi
+                          </button>
+                        </div>
+                      )}
                     {locationError && (
                       <p
                         className="px-3 py-2 text-xs text-rose-700"
@@ -1489,7 +1706,7 @@ export default function HomeSearch({ initialParams }) {
 
       <button
         aria-label="Tutup filter"
-        className="fixed inset-0 z-40 bg-black/20"
+        className="fixed inset-0 z-[60] bg-black/20"
         onClick={() => setIsFilterOpen(false)}
         ref={backdropRef}
         style={{ display: "none" }}
@@ -1499,11 +1716,12 @@ export default function HomeSearch({ initialParams }) {
 
       <div
         aria-labelledby="home-filter-title"
-        className={`${filterPanelPosition} max-h-[85dvh] overflow-y-auto rounded-t-3xl border border-white/30 bg-stone-900/90 p-5 text-white shadow-2xl backdrop-blur-xl backdrop-saturate-150 supports-[not(backdrop-filter:blur(1px))]:bg-stone-900/95 sm:rounded-2xl`}
+        className="fixed bottom-0 left-0 right-0 z-[70] box-border min-w-0 w-full max-w-none max-h-[calc(100vh-96px)] overflow-y-auto overscroll-y-contain rounded-t-3xl border border-white/30 bg-stone-900/90 px-3 pt-5 pb-[calc(1rem+env(safe-area-inset-bottom))] text-white shadow-2xl backdrop-blur-xl backdrop-saturate-150 supports-[height:100dvh]:max-h-[calc(100dvh-96px)] supports-[not(backdrop-filter:blur(1px))]:bg-stone-900/95 sm:bottom-auto sm:left-auto sm:right-auto sm:w-[min(26rem,calc(100vw-24px))] sm:max-w-[calc(100vw-24px)] sm:max-h-[calc(100dvh-24px)] sm:rounded-2xl sm:p-5"
         id="home-filter-panel"
         ref={filterPanelRef}
         role={viewState === "results" ? "dialog" : undefined}
         style={{
+          boxSizing: "border-box",
           display: "none",
           boxShadow:
             "inset 0 1px 0 rgb(255 255 255 / 35%), 0 20px 60px rgb(0 0 0 / 22%)",

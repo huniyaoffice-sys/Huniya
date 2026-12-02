@@ -79,14 +79,14 @@ export default function Filter({
     <div className="grid gap-5">
       <div
         aria-label="Tipe properti"
-        className="grid grid-cols-4 gap-2"
+        className="grid min-w-0 grid-cols-4 gap-1.5 sm:gap-2"
         role="group"
       >
         {PROPERTY_TYPE_OPTIONS.map((option) => (
           <button
             aria-label={option.label}
             aria-pressed={propertyType === option.value}
-            className={`flex h-24 min-w-0 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border px-1 text-center transition-colors ${
+            className={`flex h-24 min-w-0 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border px-0.5 text-center transition-colors sm:px-1 ${
               propertyType === option.value
                 ? "border-white bg-white/20 ring-2 ring-white/70"
                 : "border-white/30 bg-white/5 hover:border-white/70 hover:bg-white/10"
