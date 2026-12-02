@@ -11,7 +11,7 @@ import {
 } from "react";
 import AdminIcon from "../admin/components/admin-icon";
 import { getPropertyTypeLabel } from "../../lib/property-types";
-import { buildWhatsAppUrl } from "../../lib/whatsapp";
+import { buildWhatsAppUrl, openWhatsApp } from "../../lib/whatsapp";
 
 const CONTACTED_KEY_PREFIX = "huniya-search-contacted:";
 const SEARCH_SCROLL_KEY = "huniya-home-search-scroll";
@@ -156,26 +156,7 @@ function SearchResultCard({
     [],
   );
 
-  function handleContactViaWhatsApp(targetProperty) {
-    const url = buildWhatsAppUrl(targetProperty);
-    if (!url) {
-      showToast("Nomor WhatsApp pemilik belum tersedia");
-      return false;
-    }
-
-    let openedWindow;
-    try {
-      openedWindow = window.open(url, "_blank", "noopener,noreferrer");
-    } catch {
-      showToast("WhatsApp tidak dapat dibuka");
-      return false;
-    }
-
-    if (!openedWindow) {
-      showToast("WhatsApp tidak dapat dibuka");
-      return false;
-    }
-
+  function markContacted(targetProperty) {
     try {
       window.localStorage.setItem(
         `${CONTACTED_KEY_PREFIX}${targetProperty.id}`,
@@ -185,6 +166,27 @@ function SearchResultCard({
 
     setIsContactedInMemory(true);
     window.dispatchEvent(new Event(CONTACTED_EVENT));
+  }
+
+  function handleContactViaWhatsApp(
+    targetProperty,
+    { fromGesture = false } = {},
+  ) {
+    const url = buildWhatsAppUrl(targetProperty);
+    if (!url) {
+      showToast("Nomor WhatsApp pemilik belum tersedia");
+      return false;
+    }
+
+    if (fromGesture) markContacted(targetProperty);
+
+    const result = openWhatsApp(targetProperty, { fromGesture });
+    if (!result.ok) {
+      showToast("Nomor WhatsApp pemilik belum tersedia");
+      return false;
+    }
+
+    if (!fromGesture) markContacted(targetProperty);
     return true;
   }
 
@@ -265,7 +267,6 @@ function SearchResultCard({
     if (!gesture || gesture.pointerId !== event.pointerId) return;
     gestureRef.current = null;
     setIsDragging(false);
-    suppressNextClick();
 
     const shouldContact =
       gesture.axis === "horizontal" &&
@@ -273,8 +274,10 @@ function SearchResultCard({
     setIsSwipeReady(false);
 
     if (shouldContact) {
-      handleContactViaWhatsApp(property);
+      if (handleContactViaWhatsApp(property, { fromGesture: true })) return;
     }
+
+    suppressNextClick();
     updateOffset(0);
   }
 
@@ -324,8 +327,10 @@ function SearchResultCard({
 
   return (
     <li
-      className="relative overflow-hidden rounded-2xl bg-[#25D366]"
+      className="relative touch-pan-y overflow-hidden rounded-2xl bg-[#25D366]"
       data-search-card
+      draggable={false}
+      style={{ WebkitTouchCallout: "none" }}
     >
         <div
           aria-hidden="true"
@@ -361,6 +366,8 @@ function SearchResultCard({
             style={{
               transform: `translate3d(${offsetX}px, 0, 0)`,
               transition: isDragging ? "none" : transition,
+              touchAction: "pan-y",
+              WebkitTouchCallout: "none",
             }}
           >
             {property.coverUrl ? (
