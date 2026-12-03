@@ -11,6 +11,7 @@ function Page() {
   const titleRef = useRef(null);
   const taglineRef = useRef(null);
   const introTimelineRef = useRef(null);
+  const navigationTimelineRef = useRef(null);
   const isIntroReadyRef = useRef(false);
   const isNavigatingRef = useRef(false);
 
@@ -57,9 +58,15 @@ function Page() {
     animationRef.current = context;
     let isDisposed = false;
 
+    const resetNavigationState = () => {
+      navigationTimelineRef.current?.kill();
+      navigationTimelineRef.current = null;
+      isNavigatingRef.current = false;
+    };
+
     const handlePageShow = (event) => {
       if (!event.persisted) return;
-      isNavigatingRef.current = false;
+      resetNavigationState();
       isIntroReadyRef.current = false;
       document.fonts.ready.then(() => {
         if (isDisposed) return;
@@ -68,18 +75,27 @@ function Page() {
       });
     };
 
+    const handlePopState = () => {
+      resetNavigationState();
+      if (isIntroReadyRef.current) playIntro();
+    };
+
     document.fonts.ready.then(() => {
       if (isDisposed) return;
       isIntroReadyRef.current = true;
       playIntro();
     });
     window.addEventListener("pageshow", handlePageShow);
+    window.addEventListener("popstate", handlePopState);
 
     return () => {
       isDisposed = true;
       window.removeEventListener("pageshow", handlePageShow);
+      window.removeEventListener("popstate", handlePopState);
       introTimelineRef.current?.kill();
       introTimelineRef.current = null;
+      navigationTimelineRef.current?.kill();
+      navigationTimelineRef.current = null;
       isIntroReadyRef.current = false;
       context.revert();
       if (animationRef.current === context) animationRef.current = null;
@@ -101,6 +117,7 @@ function Page() {
 
     introTimelineRef.current?.kill();
     introTimelineRef.current = null;
+    navigationTimelineRef.current?.kill();
     context.add(() => {
       gsap.killTweensOf([group, title, tagline]);
       const titleRect = title.getBoundingClientRect();
@@ -108,7 +125,7 @@ function Page() {
         window.innerWidth / 2 - (titleRect.left + titleRect.width / 2);
       const titleX = Number(gsap.getProperty(title, "x")) + centerShift;
 
-      gsap
+      navigationTimelineRef.current = gsap
         .timeline({ onComplete: () => router.push("/login") })
         .to(
           tagline,

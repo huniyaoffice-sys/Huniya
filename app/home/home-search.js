@@ -1404,13 +1404,6 @@ export default function HomeSearch({ initialParams }) {
               ref={heroFormRef}
             >
               {renderLocationEditor("hero-search-location")}
-              <button
-                className="block h-12 w-full cursor-pointer rounded-xl bg-white text-lg text-gray-900"
-                data-preserve-location-query
-                type="submit"
-              >
-                Cari kos
-              </button>
             </form>
 
             {locationError && viewState === "idle" && (
