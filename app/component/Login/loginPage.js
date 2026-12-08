@@ -1,41 +1,49 @@
 "use client";
 
 import Image from "next/image";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import gsap from "gsap";
 import { createClient } from "../../../lib/supabase/client";
 
-const NAVIGATION_RECOVERY_DELAY_MS = 10_000;
-
 function LoginPage() {
+  const pathname = usePathname();
+  const previousPathnameRef = useRef(pathname);
+  const [nonce, setNonce] = useState(0);
+
+  useEffect(() => {
+    if (pathname === "/login" && previousPathnameRef.current !== "/login") {
+      setNonce((current) => current + 1);
+    }
+    previousPathnameRef.current = pathname;
+  }, [pathname]);
+
+  useEffect(() => {
+    const handlePageShow = () => setNonce((current) => current + 1);
+    window.addEventListener("pageshow", handlePageShow);
+    return () => window.removeEventListener("pageshow", handlePageShow);
+  }, []);
+
+  return <LoginForm key={nonce} />;
+}
+
+function LoginForm() {
   const panelRef = useRef(null);
   const isMountedRef = useRef(false);
   const isSubmittingRef = useRef(false);
-  const navigationRecoveryTimeoutRef = useRef(null);
   const router = useRouter();
-  const pathname = usePathname();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
-  const releaseSubmissionLock = useCallback(() => {
-    if (navigationRecoveryTimeoutRef.current !== null) {
-      window.clearTimeout(navigationRecoveryTimeoutRef.current);
-      navigationRecoveryTimeoutRef.current = null;
-    }
-
-    isSubmittingRef.current = false;
-    if (isMountedRef.current) setIsLoading(false);
-  }, []);
-
   useEffect(() => {
     isMountedRef.current = true;
     const panel = panelRef.current;
-    const animation = panel
-      ? gsap.fromTo(
+    const context = gsap.context(() => {
+      if (panel) {
+        gsap.fromTo(
           panel,
           { y: window.innerHeight, opacity: 0 },
           {
@@ -45,29 +53,15 @@ function LoginPage() {
             ease: "power3.out",
             clearProps: "transform,opacity",
           },
-        )
-      : null;
-
-    const handlePageShow = (event) => {
-      if (event.persisted) releaseSubmissionLock();
-    };
-    window.addEventListener("pageshow", handlePageShow);
+        );
+      }
+    }, panelRef);
 
     return () => {
       isMountedRef.current = false;
-      window.removeEventListener("pageshow", handlePageShow);
-      if (navigationRecoveryTimeoutRef.current !== null) {
-        window.clearTimeout(navigationRecoveryTimeoutRef.current);
-        navigationRecoveryTimeoutRef.current = null;
-      }
-      animation?.revert();
+      context.revert();
     };
-  }, [releaseSubmissionLock]);
-
-  useEffect(() => {
-    if (pathname === "/login" || !isSubmittingRef.current) return;
-    releaseSubmissionLock();
-  }, [pathname, releaseSubmissionLock]);
+  }, []);
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -79,7 +73,6 @@ function LoginPage() {
 
     let supabase;
     let hasAuthenticatedSession = false;
-    let isNavigating = false;
 
     try {
       supabase = createClient();
@@ -130,12 +123,7 @@ function LoginPage() {
         profile.role === "ADMIN" || profile.role === "SUPER_ADMIN"
           ? "/admin"
           : "/home";
-      navigationRecoveryTimeoutRef.current = window.setTimeout(
-        releaseSubmissionLock,
-        NAVIGATION_RECOVERY_DELAY_MS,
-      );
       router.replace(destination);
-      isNavigating = true;
     } catch (error) {
       let cleanupFailed = false;
       if (hasAuthenticatedSession && supabase) {
@@ -158,7 +146,8 @@ function LoginPage() {
         );
       }
     } finally {
-      if (!isNavigating) releaseSubmissionLock();
+      isSubmittingRef.current = false;
+      if (isMountedRef.current) setIsLoading(false);
     }
   }
 

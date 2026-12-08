@@ -212,13 +212,11 @@ function SearchResultCard({
     }
     gestureRef.current = {
       axis: null,
-      moved: false,
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
       width: event.currentTarget.getBoundingClientRect().width,
     };
-    setIsDragging(true);
     setIsSwipeReady(false);
     if (offsetRef.current !== 0) updateOffset(0);
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -230,20 +228,15 @@ function SearchResultCard({
 
     const deltaX = event.clientX - gesture.startX;
     const deltaY = event.clientY - gesture.startY;
-    if (Math.hypot(deltaX, deltaY) > 8) {
-      gesture.moved = true;
-      suppressClickRef.current = true;
-    }
-
-    if (
-      gesture.axis === null &&
-      Math.max(Math.abs(deltaX), Math.abs(deltaY)) > 8
-    ) {
+    if (gesture.axis === null) {
+      if (Math.hypot(deltaX, deltaY) <= 8) return;
       gesture.axis =
-        Math.abs(deltaY) >= Math.abs(deltaX) ? "vertical" : "horizontal";
+        Math.abs(deltaX) > Math.abs(deltaY) ? "horizontal" : "vertical";
+      if (gesture.axis === "horizontal") setIsDragging(true);
     }
 
     if (gesture.axis !== "horizontal") return;
+    suppressClickRef.current = true;
     const maxDistance = gesture.width * MAX_SWIPE_DISTANCE;
     const resistedDistance =
       deltaX > maxDistance
@@ -274,10 +267,13 @@ function SearchResultCard({
     setIsSwipeReady(false);
 
     if (shouldContact) {
-      if (handleContactViaWhatsApp(property, { fromGesture: true })) return;
+      if (handleContactViaWhatsApp(property, { fromGesture: true })) {
+        suppressNextClick();
+        return;
+      }
     }
 
-    suppressNextClick();
+    if (gesture.axis === "horizontal") suppressNextClick();
     updateOffset(0);
   }
 
@@ -314,7 +310,7 @@ function SearchResultCard({
   }
 
   const addressParts = getCompactAddress(property);
-  const visibleFacilities = property.facilities.slice(0, 5);
+  const visibleFacilities = property.facilities.slice(0, 3);
   const remainingFacilities =
     property.facilities.length - visibleFacilities.length;
   const revealProgress = Math.min(offsetX / 120, 1);
@@ -334,7 +330,7 @@ function SearchResultCard({
     >
         <div
           aria-hidden="true"
-          className="absolute inset-0 flex items-center px-5 text-white"
+          className="pointer-events-none absolute inset-0 flex items-center px-5 text-white"
         >
           <span
             className="inline-flex items-center gap-2 font-medium"
@@ -353,7 +349,7 @@ function SearchResultCard({
           onAnimationEnd={handlePeekAnimationEnd}
         >
           <Link
-            className={`block overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm touch-pan-y sm:flex ${
+            className={`block overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm touch-pan-y ${
               isDragging ? "cursor-grabbing" : "cursor-grab"
             }`}
             draggable={false}
@@ -370,77 +366,77 @@ function SearchResultCard({
               WebkitTouchCallout: "none",
             }}
           >
-            {property.coverUrl ? (
-              <div className="relative h-48 w-full bg-stone-100 sm:h-auto sm:w-52 sm:shrink-0">
+            <div className="relative aspect-[4/3] w-full bg-stone-100">
+              {property.coverUrl ? (
                 <Image
                   alt={`Foto ${property.name}`}
                   className="object-cover"
                   draggable={false}
                   fill
-                  sizes="(max-width: 640px) 100vw, 208px"
+                  loading={initialPeek ? "eager" : "lazy"}
+                  priority={initialPeek}
+                  sizes="(max-width: 512px) calc(100vw - 32px), 480px"
                   src={property.coverUrl}
                   unoptimized
                 />
-              </div>
-            ) : (
-              <div
-                aria-label="Foto belum tersedia"
-                className="flex h-36 w-full items-center justify-center bg-stone-100 text-sm text-stone-500 sm:h-auto sm:w-52 sm:shrink-0"
-                role="img"
-              >
-                Foto belum tersedia
-              </div>
-            )}
-            <div className="flex min-w-0 flex-1 items-start justify-between gap-4 p-4">
-              <div className="min-w-0 flex-1 pb-10 pr-20">
-                {property.propertyType && (
-                  <p className="text-xs text-stone-500">
-                    {getPropertyTypeLabel(property.propertyType)}
-                  </p>
-                )}
-                <h3 className="mt-1 text-lg font-semibold">{property.name}</h3>
-                {isContacted && (
-                  <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#e7f0e9] px-2 py-1 text-[10px] font-medium text-[#42684c]">
-                    <AdminIcon className="h-3 w-3" name="check" />
-                    Dihubungi
-                  </span>
-                )}
-                {addressParts.length > 0 && (
-                  <p className="mt-1 line-clamp-2 text-xs leading-4 text-stone-500">
-                    {addressParts.join(", ")}
-                  </p>
-                )}
-                {property.facilities.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {visibleFacilities.map((facility) => (
-                      <span
-                        className="inline-flex max-w-full items-center gap-1 rounded-full border border-stone-200 px-2 py-1 text-[11px] leading-none text-stone-600"
-                        key={facility.id}
-                      >
-                        {facility.icon && (
-                          <AdminIcon
-                            className="h-3 w-3 shrink-0"
-                            name={facility.icon}
-                          />
-                        )}
-                        <span className="truncate">{facility.name}</span>
-                      </span>
-                    ))}
-                    {remainingFacilities > 0 && (
-                      <span className="inline-flex items-center rounded-full border border-stone-200 px-2 py-1 text-[11px] leading-none text-stone-500">
-                        +{remainingFacilities} lagi
-                      </span>
-                    )}
-                  </div>
-                )}
-                <p className="mt-3 font-semibold">
-                  {formattedPrice}
-                  <span className="font-normal text-stone-600"> / bulan</span>
-                </p>
-              </div>
-              <span className="shrink-0 rounded-full bg-stone-100 px-3 py-1 text-xs text-stone-700">
+              ) : (
+                <div
+                  aria-label="Foto belum tersedia"
+                  className="flex h-full items-center justify-center text-sm text-stone-500"
+                  role="img"
+                >
+                  Foto belum tersedia
+                </div>
+              )}
+              {property.propertyType && (
+                <span className="absolute left-3 top-3 rounded-full bg-white/95 px-3 py-1 text-xs font-medium text-stone-800 shadow-sm">
+                  {getPropertyTypeLabel(property.propertyType)}
+                </span>
+              )}
+              <span className="absolute right-3 top-3 rounded-full bg-white/95 px-3 py-1 text-xs font-medium text-stone-800 shadow-sm">
                 {property.distanceKm.toFixed(1)} km
               </span>
+            </div>
+            <div className="p-4 pb-16">
+              <h3 className="text-lg font-semibold">{property.name}</h3>
+              {isContacted && (
+                <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#e7f0e9] px-2 py-1 text-[10px] font-medium text-[#42684c]">
+                  <AdminIcon className="h-3 w-3" name="check" />
+                  Dihubungi
+                </span>
+              )}
+              {addressParts.length > 0 && (
+                <p className="mt-1 truncate text-xs leading-5 text-stone-500">
+                  {addressParts.join(", ")}
+                </p>
+              )}
+              <p className="mt-2 font-semibold">
+                {formattedPrice}
+                <span className="font-normal text-stone-600"> / bulan</span>
+              </p>
+              {property.facilities.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {visibleFacilities.map((facility) => (
+                    <span
+                      className="inline-flex max-w-full items-center gap-1 rounded-full border border-stone-200 px-2 py-1 text-[11px] leading-none text-stone-600"
+                      key={facility.id}
+                    >
+                      {facility.icon && (
+                        <AdminIcon
+                          className="h-3 w-3 shrink-0"
+                          name={facility.icon}
+                        />
+                      )}
+                      <span className="truncate">{facility.name}</span>
+                    </span>
+                  ))}
+                  {remainingFacilities > 0 && (
+                    <span className="inline-flex items-center rounded-full border border-stone-200 px-2 py-1 text-[11px] leading-none text-stone-500">
+                      +{remainingFacilities} lagi
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           </Link>
         </div>
@@ -452,7 +448,7 @@ function SearchResultCard({
           type="button"
         >
           <AdminIcon className="h-4 w-4" name="whatsapp" />
-          WhatsApp
+          Chat via WhatsApp
         </button>
 
         {toastMessage && (

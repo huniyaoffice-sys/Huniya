@@ -153,14 +153,20 @@ function SearchSkeleton() {
   );
 }
 
-function readSavedScroll() {
+function readSavedScroll(frameRef) {
   try {
     const saved = window.sessionStorage.getItem(SEARCH_SCROLL_KEY);
     if (saved === null) return;
     window.sessionStorage.removeItem(SEARCH_SCROLL_KEY);
     const scrollY = Number(saved);
     if (Number.isFinite(scrollY) && scrollY >= 0) {
-      window.requestAnimationFrame(() => window.scrollTo(0, scrollY));
+      if (frameRef.current !== null) {
+        window.cancelAnimationFrame(frameRef.current);
+      }
+      frameRef.current = window.requestAnimationFrame(() => {
+        frameRef.current = null;
+        window.scrollTo(0, scrollY);
+      });
     }
   } catch {}
 }
@@ -217,6 +223,7 @@ export default function HomeSearch({ initialParams }) {
   const heroTimelineRef = useRef(null);
   const cardsTimelineRef = useRef(null);
   const filterTimelineRef = useRef(null);
+  const scrollRestoreFrameRef = useRef(null);
   const heroIntroPendingRef = useRef(false);
   const filterChangePendingRef = useRef(false);
   const filterRefreshRef = useRef(false);
@@ -325,7 +332,7 @@ export default function HomeSearch({ initialParams }) {
     const handlePageShow = (event) => {
       if (!event.persisted) return;
       synchronizeFromUrl(new URLSearchParams(window.location.search));
-      readSavedScroll();
+      readSavedScroll(scrollRestoreFrameRef);
     };
 
     window.addEventListener("popstate", handlePopState);
@@ -336,12 +343,16 @@ export default function HomeSearch({ initialParams }) {
       if (initialSearchTimer !== null) {
         window.clearTimeout(initialSearchTimer);
       }
+      if (scrollRestoreFrameRef.current !== null) {
+        window.cancelAnimationFrame(scrollRestoreFrameRef.current);
+        scrollRestoreFrameRef.current = null;
+      }
       requestControllerRef.current?.abort();
     };
   }, [fetchProperties, initialSearch.search, synchronizeFromUrl]);
 
   useLayoutEffect(() => {
-    if (initialSearch.search) readSavedScroll();
+    if (initialSearch.search) readSavedScroll(scrollRestoreFrameRef);
   }, [initialSearch.search]);
 
   useEffect(() => {
@@ -639,6 +650,10 @@ export default function HomeSearch({ initialParams }) {
           duration: isFilterRefresh ? 0.3 : 0.45,
           stagger: isFilterRefresh ? 0.04 : 0.08,
           ease: "power2.out",
+          onComplete: () =>
+            gsap.set(cards, {
+              clearProps: "opacity,visibility,transform",
+            }),
         });
       });
 
@@ -906,6 +921,7 @@ export default function HomeSearch({ initialParams }) {
       );
 
       return () => {
+        matchMedia.revert();
         filterTimelineRef.current?.kill();
         window.removeEventListener("resize", handleViewportResize);
       };
@@ -1608,7 +1624,7 @@ export default function HomeSearch({ initialParams }) {
       {viewState === "results" && activeSearch && (
         <section
           aria-live="polite"
-          className="mx-auto max-w-3xl scroll-mt-[84px] px-4 pb-8 pt-4 sm:px-8"
+          className="mx-auto w-full max-w-[512px] scroll-mt-[84px] px-4 pb-8 pt-4"
           id="search-results"
           ref={resultsRef}
         >
@@ -1681,7 +1697,7 @@ export default function HomeSearch({ initialParams }) {
                 <AdminIcon className="h-4 w-4" name="arrow" />
                 Geser kartu ke kanan untuk chat via WhatsApp
               </p>
-              <ul className="space-y-4" ref={cardsRef}>
+              <ul className="flex flex-col gap-4" ref={cardsRef}>
                 {properties.map((property, index) => (
                   <SearchResultCard
                     formattedPrice={formatPrice(property.startingPrice)}

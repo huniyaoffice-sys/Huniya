@@ -6,10 +6,13 @@ import gsap from "gsap";
 
 function Page() {
   const router = useRouter();
+  const rootRef = useRef(null);
   const animationRef = useRef(null);
   const groupRef = useRef(null);
   const titleRef = useRef(null);
   const taglineRef = useRef(null);
+  const buttonRef = useRef(null);
+  const buttonContainerRef = useRef(null);
   const introTimelineRef = useRef(null);
   const navigationTimelineRef = useRef(null);
   const isIntroReadyRef = useRef(false);
@@ -54,7 +57,7 @@ function Page() {
       });
     };
 
-    const context = gsap.context(() => {}, group);
+    const context = gsap.context(() => {}, rootRef.current);
     animationRef.current = context;
     let isDisposed = false;
 
@@ -62,18 +65,40 @@ function Page() {
       navigationTimelineRef.current?.kill();
       navigationTimelineRef.current = null;
       isNavigatingRef.current = false;
+      if (buttonRef.current) {
+        gsap.set(buttonRef.current, {
+          clearProps: "pointerEvents,visibility,transform",
+          pointerEvents: "auto",
+          visibility: "visible",
+        });
+      }
+      if (buttonContainerRef.current) {
+        gsap.set(buttonContainerRef.current, {
+          clearProps: "pointerEvents,visibility,transform",
+          pointerEvents: "auto",
+          visibility: "visible",
+        });
+      }
     };
 
-    const handlePageShow = (event) => {
-      if (!event.persisted) return;
+    const handlePageShow = () => {
       resetNavigationState();
       isIntroReadyRef.current = false;
       document.fonts.ready.then(() => {
         if (isDisposed) return;
         isIntroReadyRef.current = true;
+        gsap.killTweensOf([group, title, tagline]);
+        gsap.set([title, tagline, group], {
+          pointerEvents: "none",
+        });
         playIntro();
       });
     };
+
+    resetNavigationState();
+    gsap.set([title, tagline, group], {
+      pointerEvents: "none",
+    });
 
     const handlePopState = () => {
       resetNavigationState();
@@ -126,7 +151,19 @@ function Page() {
       const titleX = Number(gsap.getProperty(title, "x")) + centerShift;
 
       navigationTimelineRef.current = gsap
-        .timeline({ onComplete: () => router.push("/login") })
+        .timeline({
+          onComplete: () => {
+            gsap.set([title, tagline, group], {
+              clearProps: "pointerEvents,visibility,transform,opacity,clipPath",
+            });
+            gsap.set([buttonRef.current, buttonContainerRef.current], {
+              clearProps: "pointerEvents,visibility,transform",
+              pointerEvents: "auto",
+              visibility: "visible",
+            });
+            router.push("/login");
+          },
+        })
         .to(
           tagline,
           {
@@ -150,14 +187,14 @@ function Page() {
   };
 
   return (
-    <div className="relative h-screen w-full overflow-hidden">
+    <div ref={rootRef} className="relative h-screen w-full overflow-hidden">
       <img
         src="/bglogin.png"
-        className="absolute inset-0 z-0 w-full object-cover"
+        className="pointer-events-none absolute inset-0 z-0 w-full object-cover"
         alt="Background"
       />
 
-      <div className="absolute inset-0 z-10 text-white">
+      <div className="pointer-events-none absolute inset-0 z-10 text-white">
         <div className="absolute left-1/2 top-1/2 -translate-y-1/2">
           <div
             className="invisible flex w-max items-center gap-[clamp(24px,4vw,64px)]"
@@ -178,8 +215,12 @@ function Page() {
           </div>
         </div>
       </div>
-      <div className="absolute bottom-25 left-1/2 transform -translate-x-1/2 z-10">
+      <div
+        ref={buttonContainerRef}
+        className="pointer-events-auto absolute bottom-25 left-1/2 z-30 transform -translate-x-1/2"
+      >
         <button
+          ref={buttonRef}
           className="flex h-15 w-80 items-center justify-center rounded-[50px] bg-white text-2xl text-black font-crimson-text"
           onClick={handleContinue}
           type="button"
