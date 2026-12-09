@@ -1086,6 +1086,15 @@ export default function HomeSearch({ initialParams }) {
     startSearch(search);
   }
 
+  function handlePointerDownAction(event, action) {
+    event.preventDefault();
+    action();
+  }
+
+  function handleKeyboardActionClick(event, action) {
+    if (event.detail === 0) action();
+  }
+
   function retryLocationGeocoding() {
     setLocationError("");
     setIsLocationEditing(true);
@@ -1322,8 +1331,13 @@ export default function HomeSearch({ initialParams }) {
             >
               <p>{LOCATION_SERVICE_ERROR}</p>
               <button
-                className="min-h-11 rounded-lg border border-white/60 px-4 font-medium hover:bg-white/10"
-                onClick={retryLocationGeocoding}
+                className="min-h-11 touch-manipulation rounded-lg border border-white/60 px-4 font-medium hover:bg-white/10"
+                onClick={(event) =>
+                  handleKeyboardActionClick(event, retryLocationGeocoding)
+                }
+                onPointerDown={(event) =>
+                  handlePointerDownAction(event, retryLocationGeocoding)
+                }
                 type="button"
               >
                 Coba lagi
@@ -1335,9 +1349,18 @@ export default function HomeSearch({ initialParams }) {
             {geocoding.suggestions.map((suggestion) => (
               <li key={`${suggestion.latitude},${suggestion.longitude}`}>
                 <button
-                  className="w-full rounded-lg bg-white/95 p-3 text-left text-sm text-gray-900 shadow-sm hover:bg-white"
+                  className="w-full touch-manipulation rounded-lg bg-white/95 p-3 text-left text-sm text-gray-900 shadow-sm hover:bg-white"
                   data-preserve-location-query
-                  onClick={() => selectSuggestion(suggestion)}
+                  onClick={(event) =>
+                    handleKeyboardActionClick(event, () =>
+                      selectSuggestion(suggestion),
+                    )
+                  }
+                  onPointerDown={(event) =>
+                    handlePointerDownAction(event, () =>
+                      selectSuggestion(suggestion),
+                    )
+                  }
                   type="button"
                 >
                   {suggestion.formatted}
@@ -1520,13 +1543,18 @@ export default function HomeSearch({ initialParams }) {
                     >
                       <button
                         aria-selected={activeCompactOptionIndex === 0}
-                        className={`w-full rounded-lg px-3 py-2.5 text-left text-sm font-medium ${
+                        className={`w-full touch-manipulation rounded-lg px-3 py-2.5 text-left text-sm font-medium ${
                           activeCompactOptionIndex === 0
                             ? "bg-stone-100"
                             : "hover:bg-stone-50"
                         }`}
                         id="compact-location-option-0"
-                        onClick={handleNearbySearch}
+                        onClick={(event) =>
+                          handleKeyboardActionClick(event, handleNearbySearch)
+                        }
+                        onPointerDown={(event) =>
+                          handlePointerDownAction(event, handleNearbySearch)
+                        }
                         role="option"
                         type="button"
                       >
@@ -1541,14 +1569,23 @@ export default function HomeSearch({ initialParams }) {
                             aria-selected={
                               activeCompactOptionIndex === optionIndex
                             }
-                            className={`block w-full rounded-lg px-3 py-2.5 text-left text-sm ${
+                            className={`block w-full touch-manipulation rounded-lg px-3 py-2.5 text-left text-sm ${
                               activeCompactOptionIndex === optionIndex
                                 ? "bg-stone-100"
                                 : "hover:bg-stone-50"
                             }`}
                             id={`compact-location-option-${optionIndex}`}
                             key={`${suggestion.latitude},${suggestion.longitude}`}
-                            onClick={() => selectSuggestion(suggestion)}
+                            onClick={(event) =>
+                              handleKeyboardActionClick(event, () =>
+                                selectSuggestion(suggestion),
+                              )
+                            }
+                            onPointerDown={(event) =>
+                              handlePointerDownAction(event, () =>
+                                selectSuggestion(suggestion),
+                              )
+                            }
                             role="option"
                             type="button"
                           >
@@ -1576,8 +1613,19 @@ export default function HomeSearch({ initialParams }) {
                         >
                           <p>{LOCATION_SERVICE_ERROR}</p>
                           <button
-                            className="min-h-11 rounded-lg border border-stone-300 px-3 font-medium text-stone-800 hover:bg-stone-50"
-                            onClick={retryLocationGeocoding}
+                            className="min-h-11 touch-manipulation rounded-lg border border-stone-300 px-3 font-medium text-stone-800 hover:bg-stone-50"
+                            onClick={(event) =>
+                              handleKeyboardActionClick(
+                                event,
+                                retryLocationGeocoding,
+                              )
+                            }
+                            onPointerDown={(event) =>
+                              handlePointerDownAction(
+                                event,
+                                retryLocationGeocoding,
+                              )
+                            }
                             type="button"
                           >
                             Coba lagi

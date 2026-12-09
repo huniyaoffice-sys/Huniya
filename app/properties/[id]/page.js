@@ -1,9 +1,9 @@
 import { Suspense } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import AdminIcon from "../../admin/components/admin-icon";
+import PropertyPhotoGallery from "../../component/PropertyPhotoGallery";
 import { getPropertyTypeLabel } from "../../../lib/property-types";
 import { getPublishedPropertyDetailsById } from "../../../lib/repositories/public-property-search";
 import { buildWhatsAppUrl } from "../../../lib/whatsapp";
@@ -61,27 +61,10 @@ async function PropertyDetails({ params, searchParams }) {
         </Link>
 
         <article className="mt-5 overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
-          {property.coverUrl ? (
-            <div className="relative aspect-[16/9] bg-stone-100">
-              <Image
-                alt={`Foto ${property.name}`}
-                className="object-cover"
-                fill
-                priority
-                sizes="(max-width: 768px) 100vw, 736px"
-                src={property.coverUrl}
-                unoptimized
-              />
-            </div>
-          ) : (
-            <div
-              aria-label="Foto belum tersedia"
-              className="flex aspect-[16/9] items-center justify-center bg-stone-100 text-sm text-stone-500"
-              role="img"
-            >
-              Foto belum tersedia
-            </div>
-          )}
+          <PropertyPhotoGallery
+            images={property.images}
+            propertyName={property.name}
+          />
 
           <div className="p-5 sm:p-8">
             {property.propertyType && (

@@ -10,6 +10,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import AdminIcon from "../admin/components/admin-icon";
+import ImageViewer, { ImageViewerButton } from "../component/ImageViewer";
 import { getPropertyTypeLabel } from "../../lib/property-types";
 import { buildWhatsAppUrl, openWhatsApp } from "../../lib/whatsapp";
 
@@ -117,6 +118,7 @@ function SearchResultCard({
   const [isDragging, setIsDragging] = useState(false);
   const [isSwipeReady, setIsSwipeReady] = useState(false);
   const [isContactedInMemory, setIsContactedInMemory] = useState(false);
+  const [isImageViewerOpen, setIsImageViewerOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
   const isContactedInStorage = useSyncExternalStore(
     useCallback(
@@ -139,6 +141,7 @@ function SearchResultCard({
   const isContacted = isContactedInStorage || isContactedInMemory;
   const offsetRef = useRef(0);
   const gestureRef = useRef(null);
+  const imageViewerTriggerRef = useRef(null);
   const suppressClickRef = useRef(false);
   const toastTimerRef = useRef(null);
   const clickResetTimerRef = useRef(null);
@@ -287,6 +290,13 @@ function SearchResultCard({
   }
 
   function handleClickCapture(event) {
+    if (
+      event.target instanceof Element &&
+      event.target.closest("[data-image-viewer-trigger], [data-image-viewer]")
+    ) {
+      return;
+    }
+
     if (!suppressClickRef.current) {
       try {
         window.sessionStorage.setItem(SEARCH_SCROLL_KEY, String(window.scrollY));
@@ -310,6 +320,12 @@ function SearchResultCard({
   }
 
   const addressParts = getCompactAddress(property);
+  const photos =
+    Array.isArray(property.images) && property.images.length > 0
+      ? property.images
+      : property.coverUrl
+        ? [{ id: `cover-${property.id}`, url: property.coverUrl }]
+        : [];
   const visibleFacilities = property.facilities.slice(0, 3);
   const remainingFacilities =
     property.facilities.length - visibleFacilities.length;
@@ -320,6 +336,10 @@ function SearchResultCard({
   const shouldPeek =
     initialPeek && !hasShownPeek && !prefersReducedMotion;
   const detailsHref = `/properties/${encodeURIComponent(property.id)}?returnTo=${encodeURIComponent(returnTo)}`;
+  const closeImageViewer = useCallback(
+    () => setIsImageViewerOpen(false),
+    [],
+  );
 
   return (
     <li
@@ -345,29 +365,30 @@ function SearchResultCard({
         </div>
 
         <div
-          className={`relative z-10 ${shouldPeek ? "search-card-peek" : ""}`}
+          className={`relative z-10 overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm ${
+            shouldPeek ? "search-card-peek" : ""
+          } ${isDragging ? "cursor-grabbing" : "cursor-grab"}`}
           onAnimationEnd={handlePeekAnimationEnd}
+          onClickCapture={handleClickCapture}
+          onPointerCancel={handlePointerCancel}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          style={{
+            transform: `translate3d(${offsetX}px, 0, 0)`,
+            transition: isDragging ? "none" : transition,
+            touchAction: "pan-y",
+            WebkitTouchCallout: "none",
+          }}
         >
-          <Link
-            className={`block overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm touch-pan-y ${
-              isDragging ? "cursor-grabbing" : "cursor-grab"
-            }`}
-            draggable={false}
-            href={detailsHref}
-            onClickCapture={handleClickCapture}
-            onPointerCancel={handlePointerCancel}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            style={{
-              transform: `translate3d(${offsetX}px, 0, 0)`,
-              transition: isDragging ? "none" : transition,
-              touchAction: "pan-y",
-              WebkitTouchCallout: "none",
-            }}
-          >
-            <div className="relative aspect-[4/3] w-full bg-stone-100">
-              {property.coverUrl ? (
+          <div className="relative aspect-[4/3] w-full bg-stone-100">
+            <Link
+              aria-label={`Lihat detail ${property.name}`}
+              className="absolute inset-0 block touch-pan-y"
+              draggable={false}
+              href={detailsHref}
+            >
+              {photos[0]?.url ? (
                 <Image
                   alt={`Foto ${property.name}`}
                   className="object-cover"
@@ -376,7 +397,7 @@ function SearchResultCard({
                   loading={initialPeek ? "eager" : "lazy"}
                   priority={initialPeek}
                   sizes="(max-width: 512px) calc(100vw - 32px), 480px"
-                  src={property.coverUrl}
+                  src={photos[0].url}
                   unoptimized
                 />
               ) : (
@@ -396,49 +417,70 @@ function SearchResultCard({
               <span className="absolute right-3 top-3 rounded-full bg-white/95 px-3 py-1 text-xs font-medium text-stone-800 shadow-sm">
                 {property.distanceKm.toFixed(1)} km
               </span>
-            </div>
-            <div className="p-4 pb-16">
-              <h3 className="text-lg font-semibold">{property.name}</h3>
-              {isContacted && (
-                <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#e7f0e9] px-2 py-1 text-[10px] font-medium text-[#42684c]">
-                  <AdminIcon className="h-3 w-3" name="check" />
-                  Dihubungi
-                </span>
-              )}
-              {addressParts.length > 0 && (
-                <p className="mt-1 truncate text-xs leading-5 text-stone-500">
-                  {addressParts.join(", ")}
-                </p>
-              )}
-              <p className="mt-2 font-semibold">
-                {formattedPrice}
-                <span className="font-normal text-stone-600"> / bulan</span>
+            </Link>
+            {photos.length > 0 && (
+              <ImageViewerButton
+                buttonRef={imageViewerTriggerRef}
+                className="absolute bottom-3 right-3 z-20"
+                count={photos.length}
+                onClick={() => setIsImageViewerOpen(true)}
+                title={property.name}
+              />
+            )}
+          </div>
+          <Link
+            className="block p-4 pb-16"
+            draggable={false}
+            href={detailsHref}
+          >
+            <h3 className="text-lg font-semibold">{property.name}</h3>
+            {isContacted && (
+              <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#e7f0e9] px-2 py-1 text-[10px] font-medium text-[#42684c]">
+                <AdminIcon className="h-3 w-3" name="check" />
+                Dihubungi
+              </span>
+            )}
+            {addressParts.length > 0 && (
+              <p className="mt-1 truncate text-xs leading-5 text-stone-500">
+                {addressParts.join(", ")}
               </p>
-              {property.facilities.length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {visibleFacilities.map((facility) => (
-                    <span
-                      className="inline-flex max-w-full items-center gap-1 rounded-full border border-stone-200 px-2 py-1 text-[11px] leading-none text-stone-600"
-                      key={facility.id}
-                    >
-                      {facility.icon && (
-                        <AdminIcon
-                          className="h-3 w-3 shrink-0"
-                          name={facility.icon}
-                        />
-                      )}
-                      <span className="truncate">{facility.name}</span>
-                    </span>
-                  ))}
-                  {remainingFacilities > 0 && (
-                    <span className="inline-flex items-center rounded-full border border-stone-200 px-2 py-1 text-[11px] leading-none text-stone-500">
-                      +{remainingFacilities} lagi
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
+            )}
+            <p className="mt-2 font-semibold">
+              {formattedPrice}
+              <span className="font-normal text-stone-600"> / bulan</span>
+            </p>
+            {property.facilities.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {visibleFacilities.map((facility) => (
+                  <span
+                    className="inline-flex max-w-full items-center gap-1 rounded-full border border-stone-200 px-2 py-1 text-[11px] leading-none text-stone-600"
+                    key={facility.id}
+                  >
+                    {facility.icon && (
+                      <AdminIcon
+                        className="h-3 w-3 shrink-0"
+                        name={facility.icon}
+                      />
+                    )}
+                    <span className="truncate">{facility.name}</span>
+                  </span>
+                ))}
+                {remainingFacilities > 0 && (
+                  <span className="inline-flex items-center rounded-full border border-stone-200 px-2 py-1 text-[11px] leading-none text-stone-500">
+                    +{remainingFacilities} lagi
+                  </span>
+                )}
+              </div>
+            )}
           </Link>
+          {isImageViewerOpen && (
+            <ImageViewer
+              images={photos}
+              onClose={closeImageViewer}
+              returnFocusRef={imageViewerTriggerRef}
+              title={property.name}
+            />
+          )}
         </div>
 
         <button
