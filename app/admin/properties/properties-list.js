@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import AdminIcon from "../components/admin-icon";
+import { useIsSuperAdmin } from "../components/admin-shell";
 import { getPropertyTypeLabel } from "../../../lib/property-types";
 import { deletePropertyAction } from "./actions";
 
@@ -123,10 +124,10 @@ export default function PropertiesList({
   page,
   pageSize,
   query,
-  canDelete,
   error = "",
 }) {
   const router = useRouter();
+  const canDelete = useIsSuperAdmin();
   const [pendingDelete, setPendingDelete] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
@@ -387,6 +388,7 @@ export default function PropertiesList({
                   <Link
                     className="min-h-9 rounded-full border border-[#dedbd2] px-3 py-2 text-xs"
                     href={getPageUrl(query, page + 1)}
+                    prefetch={page < totalPages}
                   >
                     Berikutnya
                   </Link>

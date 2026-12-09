@@ -2,6 +2,14 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 export async function proxy(request: NextRequest) {
+  const isProtectedPath =
+    request.nextUrl.pathname === "/admin" ||
+    request.nextUrl.pathname.startsWith("/admin/") ||
+    request.nextUrl.pathname === "/home" ||
+    request.nextUrl.pathname.startsWith("/home/");
+
+  if (!isProtectedPath) return NextResponse.next({ request });
+
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
@@ -30,62 +38,22 @@ export async function proxy(request: NextRequest) {
     },
   });
 
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
+  const { data, error } = await supabase.auth.getClaims();
   if (error && error.name !== "AuthSessionMissingError") {
     if (
       typeof error.status === "number" &&
       error.status >= 400 &&
       error.status < 500
     ) {
-      const { error: signOutError } = await supabase.auth.signOut({
-        scope: "local",
-      });
-      if (signOutError) {
-        throw new Error("Unable to clear the expired session.", {
-          cause: signOutError,
-        });
-      }
       return redirectToLogin(request, response);
     }
 
-    throw new Error("Unable to refresh the Supabase session.", {
+    throw new Error("Unable to validate the Supabase session.", {
       cause: error,
     });
   }
 
-  const isProtectedPath =
-    request.nextUrl.pathname.startsWith("/admin") ||
-    request.nextUrl.pathname.startsWith("/home");
-
-  if (!isProtectedPath) return response;
-  if (!user) return redirectToLogin(request, response);
-
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("id")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  if (profileError) {
-    throw new Error("Unable to validate the current account.", {
-      cause: profileError,
-    });
-  }
-
-  if (!profile) {
-    const { error: signOutError } = await supabase.auth.signOut({
-      scope: "local",
-    });
-    if (signOutError) {
-      throw new Error("Unable to clear the deleted account session.", {
-        cause: signOutError,
-      });
-    }
-    return redirectToLogin(request, response);
-  }
+  if (!data?.claims?.sub) return redirectToLogin(request, response);
 
   return response;
 }
@@ -101,7 +69,5 @@ function redirectToLogin(request: NextRequest, response: NextResponse) {
 }
 
 export const config = {
-  matcher: [
-    "/((?!api/public/geocode|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
-  ],
+  matcher: ["/admin/:path*", "/home/:path*"],
 };

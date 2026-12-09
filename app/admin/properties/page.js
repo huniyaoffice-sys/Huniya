@@ -2,10 +2,7 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { redirect, unstable_rethrow } from "next/navigation";
 import AdminShell from "../components/admin-shell";
-import {
-  getCurrentAdminRole,
-  requireAdmin,
-} from "../../../lib/auth/server";
+import { measurePerformance } from "../../../lib/performance/timing";
 import { listProperties } from "../../../lib/repositories/properties";
 import PropertiesList from "./properties-list";
 
@@ -57,18 +54,17 @@ async function PropertiesData({ searchParams }) {
   const query = parseQuery(parameters?.q);
   const page = parsePage(parameters?.page);
 
-  let role;
   let result;
   let errorCode;
 
   try {
-    await requireAdmin();
-    role = await getCurrentAdminRole();
-    result = await listProperties({
-      query,
-      page,
-      pageSize: PAGE_SIZE,
-    });
+    result = await measurePerformance("admin.properties.listProperties", () =>
+      listProperties({
+        query,
+        page,
+        pageSize: PAGE_SIZE,
+      }),
+    );
   } catch (error) {
     unstable_rethrow(error);
     errorCode = getSafeErrorCode(error);
@@ -78,7 +74,6 @@ async function PropertiesData({ searchParams }) {
   if (errorCode) {
     return (
       <PropertiesList
-        canDelete={false}
         error="Daftar properti tidak dapat dimuat. Silakan coba lagi."
         items={[]}
         page={1}
@@ -96,7 +91,6 @@ async function PropertiesData({ searchParams }) {
 
   return (
     <PropertiesList
-      canDelete={role === "SUPER_ADMIN"}
       items={result.items}
       page={page}
       pageSize={PAGE_SIZE}

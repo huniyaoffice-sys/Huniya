@@ -6,7 +6,12 @@ import { useRouter } from "next/navigation";
 import AdminIcon from "../components/admin-icon";
 import InviteMemberForm from "./invite-member-form";
 import {
-  activateMonthlyMembershipAction,
+  calculateMembershipPeriod,
+  getMembershipPlanLabel,
+  MEMBERSHIP_PLANS,
+} from "../../../lib/memberships/plans";
+import {
+  activateMembershipAction,
   getMemberDetailsAction,
 } from "./actions";
 
@@ -20,19 +25,12 @@ function formatDate(value, includeTime = false) {
   if (Number.isNaN(date.getTime())) return "Tidak diketahui";
 
   return new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Jakarta",
     day: "2-digit",
     month: "long",
     year: "numeric",
     ...(includeTime ? { hour: "2-digit", minute: "2-digit" } : {}),
   }).format(date);
-}
-
-function formatMoney(value) {
-  return new Intl.NumberFormat("id-ID", {
-    style: "currency",
-    currency: "IDR",
-    maximumFractionDigits: 0,
-  }).format(Number(value) || 0);
 }
 
 function MembershipStatus({ status }) {
@@ -90,46 +88,34 @@ function SummaryCard({ label, value, icon }) {
   );
 }
 
-function getProposedPeriod(member) {
+function getProposedPeriod(member, plan) {
   const latest = member.latestMembership;
   const serverNow = new Date(member.serverNow);
   const isRenewal =
     latest?.status === "ACTIVE" &&
     new Date(latest.expires_at).getTime() > serverNow.getTime();
-  const start = isRenewal ? new Date(latest.expires_at) : serverNow;
-  const day = start.getUTCDate();
-  const proposed = new Date(
-    Date.UTC(
-      start.getUTCFullYear(),
-      start.getUTCMonth() + 1,
-      1,
-      start.getUTCHours(),
-      start.getUTCMinutes(),
-      start.getUTCSeconds(),
-      start.getUTCMilliseconds(),
-    ),
-  );
-  const finalDay = new Date(
-    Date.UTC(proposed.getUTCFullYear(), proposed.getUTCMonth() + 1, 0),
-  ).getUTCDate();
-  proposed.setUTCDate(Math.min(day, finalDay));
-
-  return { isRenewal, start, expires: proposed };
+  const startedAt = isRenewal ? new Date(latest.expires_at) : serverNow;
+  return {
+    isRenewal,
+    ...calculateMembershipPeriod(startedAt, plan),
+  };
 }
 
 function ActivationForm({ member, onActivated }) {
   const [state, formAction, isPending] = useActionState(
-    activateMonthlyMembershipAction,
+    activateMembershipAction,
     INITIAL_ACTIVATION_STATE,
   );
+  const [plan, setPlan] = useState("MONTHLY");
   const formRef = useRef(null);
   const handledSuccess = useRef(false);
-  const period = getProposedPeriod(member);
+  const period = getProposedPeriod(member, plan);
 
   useEffect(() => {
     if (state.status !== "success" || handledSuccess.current) return;
     handledSuccess.current = true;
     formRef.current?.reset();
+    setPlan("MONTHLY");
     onActivated();
   }, [onActivated, state.status]);
 
@@ -147,25 +133,54 @@ function ActivationForm({ member, onActivated }) {
           {period.isRenewal ? "Perpanjang membership" : "Aktifkan membership"}
         </h3>
         <p className="mt-1 text-xs leading-5 text-[#77756d]">
-          Pastikan pembayaran Lynk.id sebesar Rp50.000 telah diterima sebelum
-          memverifikasi.
+          Pastikan pembayaran Lynk.id telah diterima sebelum memverifikasi.
         </p>
       </div>
 
-      <div className="mt-4 grid gap-3 rounded-xl bg-white p-3 text-xs sm:grid-cols-3">
+      <fieldset className="mt-4">
+        <legend className="text-xs font-medium text-[#56554e]">
+          Durasi membership
+        </legend>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          {MEMBERSHIP_PLANS.map((option) => (
+            <label
+              className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 text-xs ${
+                plan === option
+                  ? "border-[#9b7e53] bg-white"
+                  : "border-[#e4e1d9] bg-white"
+              }`}
+              key={option}
+            >
+              <input
+                checked={plan === option}
+                className="h-4 w-4 accent-[#292923]"
+                disabled={isPending}
+                name="plan"
+                onChange={() => setPlan(option)}
+                required
+                type="radio"
+                value={option}
+              />
+              <span className="font-medium">
+                {getMembershipPlanLabel(option)}
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <div className="mt-3 grid gap-3 rounded-xl bg-white p-3 text-xs sm:grid-cols-2">
         <div>
           <p className="text-[10px] uppercase tracking-wide text-[#89877f]">Mulai</p>
-          <p className="mt-1 font-medium">{formatDate(period.start.toISOString())}</p>
+          <p className="mt-1 font-medium">
+            {formatDate(period.startedAt.toISOString())}
+          </p>
         </div>
         <div>
           <p className="text-[10px] uppercase tracking-wide text-[#89877f]">Berakhir</p>
           <p className="mt-1 font-medium">
-            {formatDate(period.expires.toISOString())}
+            {formatDate(period.expiresAt.toISOString())}
           </p>
-        </div>
-        <div>
-          <p className="text-[10px] uppercase tracking-wide text-[#89877f]">Harga / metode</p>
-          <p className="mt-1 font-medium">Rp50.000 · LYNK_ID</p>
         </div>
       </div>
 
@@ -210,7 +225,7 @@ function ActivationForm({ member, onActivated }) {
             required
             type="checkbox"
           />
-          Saya telah memeriksa dan mengonfirmasi pembayaran anggota sebesar Rp50.000.
+          Saya telah memeriksa dan mengonfirmasi pembayaran anggota.
         </label>
 
         {state.status === "error" && (
@@ -258,9 +273,9 @@ function MembershipDetail({ member }) {
       {latest ? (
         <dl className="mt-3 grid gap-3 rounded-xl bg-[#faf9f6] p-4 text-xs sm:grid-cols-2">
           <div>
-            <dt className="text-[#89877f]">Paket & harga</dt>
+            <dt className="text-[#89877f]">Paket</dt>
             <dd className="mt-1 font-medium">
-              {latest.plan} · {formatMoney(latest.price)}
+              {getMembershipPlanLabel(latest.plan)}
             </dd>
           </div>
           <div>
@@ -299,7 +314,7 @@ function MembershipHistory({ memberships }) {
             <div className="flex flex-wrap items-center justify-between gap-3 p-3" key={membership.id}>
               <div>
                 <p className="text-xs font-medium">
-                  {membership.plan} · {formatMoney(membership.price)}
+                  {getMembershipPlanLabel(membership.plan)}
                 </p>
                 <p className="mt-1 text-[10px] text-[#89877f]">
                   {formatDate(membership.started_at)} — {formatDate(membership.expires_at)}
@@ -332,14 +347,11 @@ function PaymentHistory({ payments, memberships }) {
             const membership = membershipById.get(payment.membership_id);
             return (
               <div className="space-y-2 p-3" key={payment.id}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs font-medium">{formatMoney(payment.amount)}</p>
-                  <PaymentStatus status={payment.payment_status} />
-                </div>
+                <PaymentStatus status={payment.payment_status} />
                 <p className="text-[10px] leading-5 text-[#89877f]">
                   {payment.payment_method} · {formatDate(payment.paid_at ?? payment.created_at, true)}
                   {membership
-                    ? ` · Membership ${formatDate(membership.started_at)}`
+                    ? ` · ${getMembershipPlanLabel(membership.plan)} (${formatDate(membership.started_at)})`
                     : ""}
                 </p>
                 {payment.external_reference && (
@@ -547,7 +559,7 @@ export default function MembershipManagement({
           className="mb-5 rounded-xl border border-[#d6e5d9] bg-[#f0f6f1] px-4 py-3 text-sm text-[#42684c]"
           role="status"
         >
-          Akun anggota berhasil dibuat.
+          Akun anggota dan membership berhasil dibuat.
         </p>
       )}
 

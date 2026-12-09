@@ -13,8 +13,8 @@ intermediate `ALTER`, `DROP`, and replacement steps.
 | Prisma model | Database table | Legacy source | Baseline |
 | --- | --- | --- | --- |
 | `Profile` | `public.profiles` | `20261115161000`, `20261115203000`, `20261115211600`, `20261115220000`, `20261118230800` | Final role, registration, email, and profile access shape retained. `normalized_email` is a stored generated column in SQL and is `@ignore`d in Prisma Client to prevent writes. |
-| `Membership` | `public.memberships` | `20261115185800`, `20261115220000` | Monthly-only checks, nullable user reference, `former_user_id`, and delete behavior retained. |
-| `Payment` | `public.payments` | `20261115185900` | Lynk ID method, payment status checks, and relations retained. |
+| `Membership` | `public.memberships` | `20261115185800`, `20261115220000`, `20261209213000` | Weekly/monthly checks, nullable price with the existing monthly default, nullable user reference, `former_user_id`, and delete behavior retained. |
+| `Payment` | `public.payments` | `20261115185900`, `20261209213000` | Nullable amount for unconfigured package prices, Lynk ID method, payment status checks, and relations retained. |
 | `Property` | `public.properties` | `20261115080000` | PostGIS geography, checks, indexes, update trigger, and RLS retained. |
 | `PropertyImage` | `public.property_images` | `20261122184026` | Property photo metadata and storage references. |
 | `Facility` | `public.facilities` | `20261130193000` | Shared facility catalog used by property assignments. |
@@ -33,12 +33,12 @@ constraints are in the baseline SQL rather than changing the stored types.
 | `extensions` schema and PostGIS extension | `20261115080000` | Included before the property table. |
 | `profiles.id` foreign key to `auth.users(id)` | `20261115161000` | Included with `ON DELETE CASCADE`; intentionally not modeled as a Prisma `auth` schema. |
 | Stored `profiles.normalized_email` and partial unique index | `20261115203000`, `20261115211600` | Included in SQL. |
-| Role, registration, membership, payment, property, and deletion-audit checks | `20261115080000`, `20261115161000`, `20261115185800`, `20261115185900`, `20261115211600`, `20261115220000`, `20261130193000` | Final constraints included, including the `Texas` property type. |
+| Role, registration, membership, payment, property, and deletion-audit checks | `20261115080000`, `20261115161000`, `20261115185800`, `20261115185900`, `20261115211600`, `20261115220000`, `20261130193000`, `20261209213000` | Final constraints included, including weekly memberships, nullable unconfigured prices, and the `Texas` property type. |
 | Property GIST index and location comment | `20261115080000` | Included in SQL. |
 | Timestamp triggers | `20261115080000`, `20261115161000`, `20261115185800` | Property, profile, and membership triggers included. |
 | Auth profile-provisioning trigger | `20261115211600` | Included with the admin-member metadata marker. |
 | Profile deletion audit trigger | `20261115220000` | Included, including last-admin protection and membership history retention. |
-| `admin_activate_monthly_membership`, `admin_membership_summary` | `20261115194000` | Function bodies and service-role grants included. |
+| `admin_activate_monthly_membership`, `admin_membership_summary` | `20261115194000`, `20261209213000` | The legacy monthly-only activation function is removed; the summary function and service-role grant are retained. |
 | Registration claim/validation/completion/release functions | `20261115203000`, `20261115211600` | Latest three-argument email-bound signatures and service-role grants included. |
 | `is_super_admin` | `20261115190500` | Function, authenticated execute grant, and profile policy included. |
 | Account-deletion start/failure functions | `20261115220000` | Function bodies and service-role grants included. |

@@ -62,6 +62,10 @@ export function AdminRoleProvider({ isSuperAdmin, children }) {
   );
 }
 
+export function useIsSuperAdmin() {
+  return useContext(AdminRoleContext);
+}
+
 function AdminShell({ title, eyebrow = "HUNIYA ADMIN", children }) {
   const pathname = usePathname();
   const isSuperAdmin = useContext(AdminRoleContext);

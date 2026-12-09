@@ -4,6 +4,10 @@ import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { requireSuperAdmin } from "../../../lib/auth/server";
 import {
+  calculateMembershipPeriod,
+  MEMBERSHIP_PLANS,
+} from "../../../lib/memberships/plans";
+import {
   getMemberDetails,
   getMembershipSummary,
 } from "../../../lib/repositories/memberships";
@@ -32,10 +36,16 @@ function getErrorCode(error) {
 }
 
 export async function createMemberAccountAction(_previousState, formData) {
-  await requireSuperAdmin();
+  const admin = await requireSuperAdmin();
 
   const fullName = String(formData.get("fullName") || "").trim();
   const email = String(formData.get("email") || "").trim().toLowerCase();
+  const plan = String(formData.get("plan") || "");
+  const externalReference = readOptionalText(
+    formData.get("externalReference"),
+    255,
+  );
+  const receiptUrl = readOptionalText(formData.get("receiptUrl"), 2048);
 
   if (!fullName || fullName.length > 120) {
     return {
@@ -51,6 +61,38 @@ export async function createMemberAccountAction(_previousState, formData) {
     return {
       status: "error",
       message: "Masukkan alamat email yang valid.",
+    };
+  }
+
+  if (!MEMBERSHIP_PLANS.includes(plan)) {
+    return { status: "error", message: "Pilih paket membership yang valid." };
+  }
+
+  if (formData.get("paymentConfirmed") !== "on") {
+    return {
+      status: "error",
+      message: "Konfirmasi pembayaran anggota sebelum membuat akun.",
+    };
+  }
+
+  if (
+    externalReference === null &&
+    String(formData.get("externalReference") || "").trim().length > 255
+  ) {
+    return { status: "error", message: "Referensi pembayaran terlalu panjang." };
+  }
+
+  if (
+    receiptUrl === null &&
+    String(formData.get("receiptUrl") || "").trim().length > 2048
+  ) {
+    return { status: "error", message: "URL bukti pembayaran terlalu panjang." };
+  }
+
+  if (!isValidReceiptUrl(receiptUrl)) {
+    return {
+      status: "error",
+      message: "URL bukti pembayaran harus menggunakan HTTPS.",
     };
   }
 
@@ -114,41 +156,72 @@ export async function createMemberAccountAction(_previousState, formData) {
     };
   }
 
-  let profileErrorCode;
+  let provisioningErrorCode;
   try {
-    await prisma.profile.upsert({
-      where: { id: createdUser.id },
-      update: {},
-      create: {
-        id: createdUser.id,
-        role: "USER",
-        fullName,
-        email,
-        customerRegistrationEnabled: true,
-        registrationSource: "ADMIN",
-      },
-    });
+    const startedAt = new Date();
+    const { expiresAt } = calculateMembershipPeriod(startedAt, plan);
 
-    const profile = await prisma.profile.findUnique({
-      where: { id: createdUser.id },
-      select: { id: true, role: true },
-    });
+    await prisma.$transaction(async (transaction) => {
+      await transaction.profile.upsert({
+        where: { id: createdUser.id },
+        update: {},
+        create: {
+          id: createdUser.id,
+          role: "USER",
+          fullName,
+          email,
+          customerRegistrationEnabled: true,
+          registrationSource: "ADMIN",
+        },
+      });
 
-    if (!profile || profile.role !== "USER") {
-      profileErrorCode = "PROFILE_VERIFICATION_FAILED";
-    }
+      const profile = await transaction.profile.findUnique({
+        where: { id: createdUser.id },
+        select: { id: true, role: true },
+      });
+
+      if (!profile || profile.role !== "USER") {
+        throw new Error("PROFILE_VERIFICATION_FAILED");
+      }
+
+      const membership = await transaction.membership.create({
+        data: {
+          userId: createdUser.id,
+          status: "ACTIVE",
+          plan,
+          ...(plan === "WEEKLY" ? { price: null } : {}),
+          startedAt,
+          expiresAt,
+        },
+        select: { id: true, price: true },
+      });
+
+      await transaction.payment.create({
+        data: {
+          membershipId: membership.id,
+          amount: membership.price,
+          paymentMethod: "LYNK_ID",
+          paymentStatus: "VERIFIED",
+          externalReference,
+          receiptUrl,
+          paidAt: startedAt,
+          verifiedAt: startedAt,
+          verifiedBy: admin.id,
+        },
+      });
+    });
   } catch (error) {
-    profileErrorCode = getErrorCode(error);
+    provisioningErrorCode = getErrorCode(error);
   }
 
-  if (profileErrorCode) {
+  if (provisioningErrorCode) {
     try {
       const { error } = await supabase.auth.admin.deleteUser(createdUser.id);
       if (error) throw error;
     } catch (rollbackError) {
       console.error(
         "Admin member profile provisioning and Auth rollback failed.",
-        profileErrorCode,
+        provisioningErrorCode,
         getErrorCode(rollbackError),
       );
       return {
@@ -158,7 +231,10 @@ export async function createMemberAccountAction(_previousState, formData) {
       };
     }
 
-    console.error("Admin member profile provisioning failed.", profileErrorCode);
+    console.error(
+      "Admin member profile and membership provisioning failed.",
+      provisioningErrorCode,
+    );
     return {
       status: "error",
       message: "Akun anggota tidak dapat dibuat. Silakan coba lagi.",
@@ -168,7 +244,7 @@ export async function createMemberAccountAction(_previousState, formData) {
   revalidatePath("/admin/memberships");
   return {
     status: "success",
-    message: "Akun anggota berhasil dibuat.",
+    message: "Akun anggota dan membership berhasil dibuat.",
   };
 }
 
@@ -202,9 +278,10 @@ function isValidReceiptUrl(value) {
   }
 }
 
-export async function activateMonthlyMembershipAction(_previousState, formData) {
+export async function activateMembershipAction(_previousState, formData) {
   const admin = await requireSuperAdmin();
   const memberId = String(formData.get("memberId") || "");
+  const plan = String(formData.get("plan") || "");
   const expectedMembershipId = String(
     formData.get("expectedMembershipId") || "",
   );
@@ -216,6 +293,10 @@ export async function activateMonthlyMembershipAction(_previousState, formData) 
 
   if (!UUID_PATTERN.test(memberId)) {
     return { status: "error", message: "Anggota tidak valid." };
+  }
+
+  if (!MEMBERSHIP_PLANS.includes(plan)) {
+    return { status: "error", message: "Pilih paket membership yang valid." };
   }
 
   if (expectedMembershipId && !UUID_PATTERN.test(expectedMembershipId)) {
@@ -251,52 +332,77 @@ export async function activateMonthlyMembershipAction(_previousState, formData) 
   }
 
   try {
-    const supabase = await createAdminClient();
-    const { data, error } = await supabase.rpc(
-      "admin_activate_monthly_membership",
-      {
-        p_user_id: memberId,
-        p_verified_by: admin.id,
-        p_expected_latest_membership_id: expectedMembershipId || null,
-        p_external_reference: externalReference,
-        p_receipt_url: receiptUrl,
-      },
-    );
-
-    if (error) {
-      if (error.message?.includes("membership_changed")) {
-        return {
-          status: "error",
-          message:
-            "Data membership anggota baru saja berubah. Muat ulang detail sebelum mencoba lagi.",
-        };
+    await prisma.$transaction(async (transaction) => {
+      await transaction.$queryRaw`
+        SELECT id
+        FROM public.profiles
+        WHERE id = ${memberId}::uuid
+        FOR UPDATE
+      `;
+      const profile = await transaction.profile.findUnique({
+        where: { id: memberId },
+        select: { id: true, role: true },
+      });
+      if (!profile || profile.role !== "USER") {
+        throw new Error("MEMBER_NOT_FOUND");
       }
 
-      console.error("Monthly membership activation failed.", error);
-      return {
-        status: "error",
-        message:
-          "Aktivasi tidak dapat diselesaikan. Periksa data anggota dan coba lagi.",
-      };
-    }
+      const latest = await transaction.membership.findFirst({
+        where: { userId: memberId },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { id: true, status: true, expiresAt: true },
+      });
+      if ((latest?.id ?? "") !== expectedMembershipId) {
+        throw new Error("MEMBERSHIP_CHANGED");
+      }
 
-    const activation = data?.[0];
-    if (!activation?.membership_id || !activation?.payment_id) {
-      console.error("Membership activation RPC returned an incomplete result.");
-      return {
-        status: "error",
-        message:
-          "Aktivasi tidak dapat dipastikan. Muat ulang detail sebelum mencoba lagi.",
-      };
-    }
+      const now = new Date();
+      const startedAt =
+        latest?.status === "ACTIVE" && latest.expiresAt > now
+          ? latest.expiresAt
+          : now;
+      const { expiresAt } = calculateMembershipPeriod(startedAt, plan);
+      const membership = await transaction.membership.create({
+        data: {
+          userId: memberId,
+          status: "ACTIVE",
+          plan,
+          ...(plan === "WEEKLY" ? { price: null } : {}),
+          startedAt,
+          expiresAt,
+        },
+        select: { id: true, price: true },
+      });
+      await transaction.payment.create({
+        data: {
+          membershipId: membership.id,
+          amount: membership.price,
+          paymentMethod: "LYNK_ID",
+          paymentStatus: "VERIFIED",
+          externalReference,
+          receiptUrl,
+          paidAt: now,
+          verifiedAt: now,
+          verifiedBy: admin.id,
+        },
+      });
+    });
 
     revalidatePath("/admin/memberships");
     return {
       status: "success",
-      message: "Pembayaran terverifikasi dan membership berhasil diaktifkan.",
+      message: "Pembayaran terverifikasi dan membership berhasil disimpan.",
     };
   } catch (error) {
-    console.error("Monthly membership activation request failed.", error);
+    if (error?.message === "MEMBERSHIP_CHANGED") {
+      return {
+        status: "error",
+        message:
+          "Data membership anggota baru saja berubah. Muat ulang detail sebelum mencoba lagi.",
+      };
+    }
+
+    console.error("Membership activation request failed.", getErrorCode(error));
     return {
       status: "error",
       message: "Aktivasi tidak dapat diselesaikan. Silakan coba lagi.",

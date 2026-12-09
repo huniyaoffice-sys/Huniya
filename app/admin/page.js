@@ -6,7 +6,10 @@ import AdminIcon from "./components/admin-icon";
 import AdminShell from "./components/admin-shell";
 import { requireAdmin } from "../../lib/auth/server";
 import { prisma } from "../../lib/prisma";
-import { getPropertyTypeLabel } from "../../lib/property-types";
+import {
+  getPropertyTypeLabel,
+  PROPERTY_TYPES,
+} from "../../lib/property-types";
 import { listProperties } from "../../lib/repositories/properties";
 
 function getSafeErrorCode(error) {
@@ -18,6 +21,48 @@ function getSafeErrorCode(error) {
     : isSafeCode(error?.name)
       ? error.name
       : "UNKNOWN";
+}
+
+async function countActiveMembers() {
+  try {
+    return await prisma.profile.count({
+      where: {
+        role: "USER",
+        memberships: {
+          some: {
+            status: "ACTIVE",
+            expiresAt: { gt: new Date() },
+          },
+        },
+      },
+    });
+  } catch (error) {
+    console.error(
+      "Admin dashboard active member count failed.",
+      getSafeErrorCode(error),
+    );
+    return null;
+  }
+}
+
+async function groupPropertiesByType() {
+  try {
+    const groups = await prisma.property.groupBy({
+      by: ["propertyType"],
+      _count: { _all: true },
+    });
+
+    return groups.map(({ propertyType, _count }) => ({
+      propertyType,
+      count: _count._all,
+    }));
+  } catch (error) {
+    console.error(
+      "Admin dashboard property type summary failed.",
+      getSafeErrorCode(error),
+    );
+    return null;
+  }
 }
 
 function formatCreatedDate(date) {
@@ -36,7 +81,7 @@ function DashboardLoading() {
   return (
     <div aria-label="Memuat dasbor" className="animate-pulse" role="status">
       <div className="mb-7 h-32 rounded-2xl bg-white" />
-      <div className="mb-8 grid gap-3 sm:grid-cols-3">
+      <div className="mb-8 grid gap-3 md:grid-cols-3">
         {Array.from({ length: 3 }, (_, index) => (
           <div className="h-28 rounded-2xl bg-white" key={index} />
         ))}
@@ -50,6 +95,8 @@ function DashboardContent({
   properties = [],
   totalProperties = 0,
   publishedProperties = 0,
+  activeMembers = null,
+  propertyTypeCounts = null,
   error = "",
 }) {
   const statCards = [
@@ -66,12 +113,47 @@ function DashboardContent({
       description: "Properti dengan status publikasi aktif.",
     },
     {
-      label: "Jumlah Kamar Tersedia",
-      value: "—",
-      icon: "rooms",
-      description: "Data kamar belum tersedia di database.",
+      label: "Member Aktif",
+      value: activeMembers === null ? "—" : activeMembers,
+      icon: "owner",
+      description:
+        activeMembers === null
+          ? "Data member tidak dapat dimuat."
+          : "Member dengan keanggotaan aktif.",
     },
   ];
+  const groupedTypeCounts = new Map(
+    (propertyTypeCounts ?? []).map(({ propertyType, count }) => [
+      propertyType,
+      count,
+    ]),
+  );
+  const propertyTypeValues = new Set(PROPERTY_TYPES);
+  for (const { propertyType } of propertyTypeCounts ?? []) {
+    if (propertyType !== null) propertyTypeValues.add(propertyType);
+  }
+  const getPercentage = (count) =>
+    totalProperties === 0
+      ? 0
+      : Math.min(100, (count / totalProperties) * 100);
+  const propertyCategoryRows = [...propertyTypeValues].map((value) => {
+    const count = groupedTypeCounts.get(value) ?? 0;
+    return {
+      key: value,
+      label: getPropertyTypeLabel(value, "Tidak disebutkan"),
+      count: propertyTypeCounts === null ? null : count,
+      percentage: getPercentage(count),
+    };
+  });
+  const untypedCount = groupedTypeCounts.get(null) ?? 0;
+  if (propertyTypeCounts !== null && untypedCount > 0) {
+    propertyCategoryRows.push({
+      key: "untyped",
+      label: "Tanpa kategori",
+      count: untypedCount,
+      percentage: getPercentage(untypedCount),
+    });
+  }
 
   return (
     <>
@@ -108,7 +190,7 @@ function DashboardContent({
 
       <section
         aria-label="Ringkasan properti"
-        className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
+        className="grid gap-3 md:grid-cols-3"
       >
         {statCards.map((card, index) => (
           <article
@@ -135,6 +217,53 @@ function DashboardContent({
             </p>
           </article>
         ))}
+      </section>
+
+      <section
+        aria-labelledby="property-category-title"
+        className="mt-5 rounded-2xl border border-[#e9e7e0] bg-white p-5 sm:p-6"
+      >
+        <div className="mb-5">
+          <h3 className="text-sm font-medium" id="property-category-title">
+            Properti per Kategori
+          </h3>
+          <p className="mt-1 text-xs text-[#89877f]">
+            Jumlah properti berdasarkan tipe kos.
+          </p>
+        </div>
+        {propertyTypeCounts === null && (
+          <p className="mb-4 text-xs text-[#94594e]" role="status">
+            Data kategori tidak dapat dimuat.
+          </p>
+        )}
+        <ul className="divide-y divide-[#eeece6]">
+          {propertyCategoryRows.map(({ key, label, count, percentage }) => (
+            <li
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 py-4 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,1fr)_auto_minmax(12rem,2fr)]"
+              key={key}
+            >
+              <span className="text-xs font-medium text-[#373630]">
+                {label}
+              </span>
+              <span className="min-w-8 text-right text-sm font-medium tabular-nums">
+                {count === null ? "—" : count}
+              </span>
+              <div
+                aria-label={`${label}: ${percentage.toFixed(1)}% dari total properti`}
+                aria-valuemax={100}
+                aria-valuemin={0}
+                aria-valuenow={percentage}
+                className="col-span-2 h-2 overflow-hidden rounded-full bg-[#f1f0eb] sm:col-span-1"
+                role="progressbar"
+              >
+                <div
+                  className="h-full rounded-full bg-[#9b7e53] transition-[width]"
+                  style={{ width: `${percentage}%` }}
+                />
+              </div>
+            </li>
+          ))}
+        </ul>
       </section>
 
       <section className="mt-8 overflow-hidden rounded-2xl border border-[#e9e7e0] bg-white">
@@ -222,13 +351,22 @@ async function DashboardData() {
 
   let propertyResult;
   let publishedProperties;
+  let activeMembers;
+  let propertyTypeCounts;
   let errorCode;
 
   try {
     await requireAdmin();
-    [propertyResult, publishedProperties] = await Promise.all([
+    [
+      propertyResult,
+      publishedProperties,
+      activeMembers,
+      propertyTypeCounts,
+    ] = await Promise.all([
       listProperties({ page: 1, pageSize: 8 }),
       prisma.property.count({ where: { listingStatus: "Published" } }),
+      countActiveMembers(),
+      groupPropertiesByType(),
     ]);
   } catch (error) {
     unstable_rethrow(error);
@@ -246,6 +384,8 @@ async function DashboardData() {
       properties={propertyResult.items}
       totalProperties={propertyResult.total}
       publishedProperties={publishedProperties}
+      activeMembers={activeMembers}
+      propertyTypeCounts={propertyTypeCounts}
     />
   );
 }
